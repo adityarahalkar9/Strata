@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
-description = "OpenRaft 0.10.1 consensus storage adapters, deterministic state machines, and durable WAL for Strata."
+description = "OpenRaft consensus storage adapters, deterministic state machines, durable WAL, and TCP replication for Strata."
 
 [lints]
 workspace = true
@@ -16,9 +16,12 @@ bytes.workspace = true
 crc32c.workspace = true
 futures.workspace = true
 openraft.workspace = true
+prost.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 strata-core = { path = "../strata-core" }
+strata-network = { path = "../strata-network" }
+strata-protocol = { path = "../strata-protocol" }
 strata-storage = { path = "../strata-storage" }
 tokio.workspace = true
 tracing.workspace = true

@@ -1,12 +1,13 @@
 //! Core broker engine managing durable partitions, crash recovery, and group-commit I/O.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use strata_config::{DurabilityMode, StrataConfig};
+use strata_coordinator::{AssignmentStrategy, CoordinatorError, GroupCoordinator};
 use strata_core::{
     BrokerId, ClusterId, EventOffset, ExplanationReason, OperationalExplanation, PartitionId,
     Result, StrataError, TopicId,
@@ -41,6 +42,7 @@ pub struct BrokerEngine {
     cluster_id: ClusterId,
     catalog: RwLock<TopicCatalog>,
     partitions: RwLock<HashMap<PartitionKey, PartitionSlot>>,
+    coordinator: Arc<Mutex<GroupCoordinator>>,
 }
 
 impl BrokerEngine {
@@ -49,6 +51,8 @@ impl BrokerEngine {
         cfg.validate()?;
         let broker_id = BrokerId::new(cfg.broker.broker_id)?;
         let catalog = TopicCatalog::load_or_init(&cfg.broker.data_dir)?;
+        let coordinator = GroupCoordinator::open(cfg.broker.data_dir.join("coordinator"))
+            .map_err(|e| StrataError::Internal(e.to_string()))?;
         let cluster_id = catalog.cluster_id;
         let gc_cfg = group_commit_cfg(&cfg);
 
@@ -82,6 +86,7 @@ impl BrokerEngine {
             cluster_id,
             catalog: RwLock::new(catalog),
             partitions: RwLock::new(partitions),
+            coordinator: Arc::new(Mutex::new(coordinator)),
         })
     }
 
@@ -287,6 +292,94 @@ impl BrokerEngine {
         .map_err(|e| StrataError::Internal(format!("storage worker panicked: {e}")))?
     }
 
+    /// Joins a consumer group, triggers a rebalance, and returns `(generation_id, assignments)`.
+    pub async fn join_group(
+        &self,
+        group_id: String,
+        member_id: String,
+        topics: Vec<String>,
+    ) -> Result<(u32, Vec<(String, PartitionId)>)> {
+        let topic_partitions: BTreeMap<String, u32> = {
+            let guard = self
+                .catalog
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            guard
+                .topics
+                .iter()
+                .map(|(name, desc)| (name.clone(), desc.partitions))
+                .collect()
+        };
+        let coord = Arc::clone(&self.coordinator);
+        let subs: BTreeSet<String> = topics.into_iter().collect();
+        let now_ms = current_epoch_ms();
+        tokio::task::spawn_blocking(move || {
+            let mut guard = coord
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            guard
+                .join_group(
+                    &group_id,
+                    &member_id,
+                    subs,
+                    AssignmentStrategy::Range,
+                    &topic_partitions,
+                    now_ms,
+                )
+                .map_err(map_coord_err)
+        })
+        .await
+        .map_err(|e| StrataError::Internal(format!("coordinator worker panicked: {e}")))?
+    }
+
+    /// Commits `next_offset` for `(group_id, topic, partition)` after enforcing generation fencing.
+    pub async fn commit_offset(
+        &self,
+        group_id: String,
+        member_id: String,
+        generation_id: u32,
+        topic: String,
+        partition: u32,
+        next_offset: u64,
+    ) -> Result<()> {
+        let coord = Arc::clone(&self.coordinator);
+        tokio::task::spawn_blocking(move || {
+            let mut guard = coord
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            guard
+                .commit_offset(
+                    &group_id,
+                    &member_id,
+                    generation_id,
+                    &topic,
+                    PartitionId::new(partition),
+                    EventOffset::new(next_offset),
+                )
+                .map_err(map_coord_err)
+        })
+        .await
+        .map_err(|e| StrataError::Internal(format!("coordinator worker panicked: {e}")))?
+    }
+
+    /// Fetches the last committed next offset for `(group_id, topic, partition)`.
+    pub async fn fetch_offset(
+        &self,
+        group_id: String,
+        topic: String,
+        partition: u32,
+    ) -> Result<Option<EventOffset>> {
+        let coord = Arc::clone(&self.coordinator);
+        tokio::task::spawn_blocking(move || {
+            let guard = coord
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            Ok(guard.committed_offset(&group_id, &topic, PartitionId::new(partition)))
+        })
+        .await
+        .map_err(|e| StrataError::Internal(format!("coordinator worker panicked: {e}")))?
+    }
+
     fn resolve_key(&self, topic: &str, partition: u32) -> Result<PartitionKey> {
         let catalog = self
             .catalog
@@ -387,4 +480,33 @@ fn build_partition_cfg(
         max_frame_bytes: max_frame,
         max_decompressed_bytes: max_frame,
     }
+}
+
+fn map_coord_err(err: CoordinatorError) -> StrataError {
+    match err {
+        CoordinatorError::StaleGeneration { explanation, .. } => StrataError::InvalidConfig {
+            message: explanation.summary.clone(),
+            explanation: Some(explanation),
+        },
+        CoordinatorError::ActiveGroupResetBlocked { explanation, .. } => {
+            StrataError::InvalidConfig {
+                message: explanation.summary.clone(),
+                explanation: Some(explanation),
+            }
+        }
+        CoordinatorError::UnknownMember { .. } | CoordinatorError::UnauthorizedPartition { .. } => {
+            StrataError::InvalidConfig {
+                message: err.to_string(),
+                explanation: None,
+            }
+        }
+        CoordinatorError::Persistence(msg) => StrataError::Internal(msg),
+    }
+}
+
+fn current_epoch_ms() -> i64 {
+    let dur = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    i64::try_from(dur.as_millis()).unwrap_or(i64::MAX)
 }

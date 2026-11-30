@@ -1,5 +1,8 @@
 //! Multi-Raft host managing multiple independent `OpenRaft` consensus groups per broker.
 
+use crate::tcp_network::TcpRaftNetworkFactory;
+use strata_network::ClientConfig;
+
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, RwLock};
@@ -69,6 +72,48 @@ impl MultiRaftHost {
             .map_err(|e| StrataError::Internal(format!("failed to start OpenRaft group: {e}")))?;
 
         router.register(self.node_id, raft.clone());
+        let hosted = HostedGroup {
+            raft,
+            state_machine: sm,
+        };
+        let mut guard = self
+            .groups
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.insert(group_id, hosted.clone());
+        Ok(hosted)
+    }
+
+    /// Spawns and registers a new Raft consensus group replicating over real multiplexed TCP sockets.
+    pub async fn create_tcp_group(
+        &self,
+        group_id: GroupId,
+        raft_dir: &Path,
+        partition_dir: &Path,
+        partition_cfg: PartitionLogConfig,
+        client_cfg: ClientConfig,
+    ) -> Result<HostedGroup> {
+        let raft_cfg = Arc::new(
+            RaftConfig {
+                heartbeat_interval: 50,
+                election_timeout_min: 150,
+                election_timeout_max: 300,
+                ..RaftConfig::default()
+            }
+            .validate()
+            .map_err(|e| StrataError::Internal(format!("invalid raft config: {e}")))?,
+        );
+
+        let wal = RaftWalStore::open(raft_dir)
+            .map_err(|e| StrataError::Internal(format!("failed to open raft WAL: {e}")))?;
+        let sm =
+            PartitionStateMachine::open(partition_dir, partition_cfg).map_err(StrataError::from)?;
+        let net_factory = TcpRaftNetworkFactory::new(group_id, client_cfg);
+
+        let raft = openraft::Raft::new(self.node_id, raft_cfg, net_factory, wal, sm.clone())
+            .await
+            .map_err(|e| StrataError::Internal(format!("failed to start OpenRaft group: {e}")))?;
+
         let hosted = HostedGroup {
             raft,
             state_machine: sm,

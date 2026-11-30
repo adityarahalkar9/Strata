@@ -10,11 +10,12 @@ use prost::Message;
 use strata_core::StrataError;
 use strata_network::FrameHandler;
 use strata_protocol::{
-    ClusterMetadataResponse, CreateTopicRequest, CreateTopicResponse, DeleteTopicRequest,
-    DeleteTopicResponse, ErrorEnvelope, FetchRequest, FetchResponse, Frame, HandshakeRequest,
-    HandshakeResponse, HeartbeatRequest, HeartbeatResponse, ListOffsetsRequest,
-    ListOffsetsResponse, Opcode, PROTOCOL_VERSION_V1, ProduceRequest, ProduceResponse,
-    TopicMetadata,
+    ClusterMetadataResponse, CommitOffsetRequest, CommitOffsetResponse, CreateTopicRequest,
+    CreateTopicResponse, DeleteTopicRequest, DeleteTopicResponse, ErrorEnvelope,
+    FetchOffsetRequest, FetchOffsetResponse, FetchRequest, FetchResponse, Frame, HandshakeRequest,
+    HandshakeResponse, HeartbeatRequest, HeartbeatResponse, JoinGroupRequest, JoinGroupResponse,
+    ListOffsetsRequest, ListOffsetsResponse, Opcode, PROTOCOL_VERSION_V1, PartitionAssignment,
+    ProduceRequest, ProduceResponse, TopicMetadata,
 };
 
 use crate::engine::BrokerEngine;
@@ -45,7 +46,14 @@ impl BrokerHandler {
             Opcode::Produce => self.handle_produce(corr, body).await,
             Opcode::Fetch => self.handle_fetch(corr, body).await,
             Opcode::ListOffsets => self.handle_list_offsets(corr, body).await,
-            Opcode::Goodbye | Opcode::ExplainState => err_frame(
+            Opcode::JoinGroup => self.handle_join_group(corr, body).await,
+            Opcode::CommitOffset => self.handle_commit_offset(corr, body).await,
+            Opcode::FetchOffset => self.handle_fetch_offset(corr, body).await,
+            Opcode::Goodbye
+            | Opcode::ExplainState
+            | Opcode::RaftAppendEntries
+            | Opcode::RaftVote
+            | Opcode::RaftInstallSnapshot => err_frame(
                 op,
                 corr,
                 "unsupported_opcode",
@@ -197,6 +205,88 @@ impl BrokerHandler {
                 Frame::response(Opcode::ListOffsets, corr, Bytes::from(resp.encode_to_vec()))
             }
             Err(err) => strata_err_frame(Opcode::ListOffsets, corr, &err),
+        }
+    }
+
+    async fn handle_join_group(&self, corr: u64, body: &[u8]) -> Frame {
+        let Ok(req) = JoinGroupRequest::decode(body) else {
+            return decode_err(Opcode::JoinGroup, corr);
+        };
+        match self
+            .engine
+            .join_group(req.group_id, req.member_id, req.topics)
+            .await
+        {
+            Ok((generation_id, assigned)) => {
+                let assignments = assigned
+                    .into_iter()
+                    .map(|(topic, pid)| PartitionAssignment {
+                        topic,
+                        partition: pid.as_u32(),
+                    })
+                    .collect();
+                let resp = JoinGroupResponse {
+                    generation_id,
+                    assignments,
+                };
+                Frame::response(Opcode::JoinGroup, corr, Bytes::from(resp.encode_to_vec()))
+            }
+            Err(err) => strata_err_frame(Opcode::JoinGroup, corr, &err),
+        }
+    }
+
+    async fn handle_commit_offset(&self, corr: u64, body: &[u8]) -> Frame {
+        let Ok(req) = CommitOffsetRequest::decode(body) else {
+            return decode_err(Opcode::CommitOffset, corr);
+        };
+        match self
+            .engine
+            .commit_offset(
+                req.group_id,
+                req.member_id,
+                req.generation_id,
+                req.topic,
+                req.partition,
+                req.next_offset,
+            )
+            .await
+        {
+            Ok(()) => {
+                let resp = CommitOffsetResponse { committed: true };
+                Frame::response(
+                    Opcode::CommitOffset,
+                    corr,
+                    Bytes::from(resp.encode_to_vec()),
+                )
+            }
+            Err(err) => strata_err_frame(Opcode::CommitOffset, corr, &err),
+        }
+    }
+
+    async fn handle_fetch_offset(&self, corr: u64, body: &[u8]) -> Frame {
+        let Ok(req) = FetchOffsetRequest::decode(body) else {
+            return decode_err(Opcode::FetchOffset, corr);
+        };
+        match self
+            .engine
+            .fetch_offset(req.group_id, req.topic, req.partition)
+            .await
+        {
+            Ok(Some(offset)) => {
+                let resp = FetchOffsetResponse {
+                    has_offset: true,
+                    next_offset: offset.as_u64(),
+                };
+                Frame::response(Opcode::FetchOffset, corr, Bytes::from(resp.encode_to_vec()))
+            }
+            Ok(None) => {
+                let resp = FetchOffsetResponse {
+                    has_offset: false,
+                    next_offset: 0,
+                };
+                Frame::response(Opcode::FetchOffset, corr, Bytes::from(resp.encode_to_vec()))
+            }
+            Err(err) => strata_err_frame(Opcode::FetchOffset, corr, &err),
         }
     }
 }

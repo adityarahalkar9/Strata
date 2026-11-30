@@ -77,6 +77,18 @@ pub enum Opcode {
     Fetch = 0x0031,
     /// Query earliest/latest offsets for a partition.
     ListOffsets = 0x0032,
+    /// Inter-broker Raft `AppendEntries` replication RPC.
+    RaftAppendEntries = 0x0040,
+    /// Inter-broker Raft leader election `Vote` RPC.
+    RaftVote = 0x0041,
+    /// Inter-broker Raft full snapshot installation RPC.
+    RaftInstallSnapshot = 0x0042,
+    /// Join a coordinated consumer group and trigger partition assignment.
+    JoinGroup = 0x0050,
+    /// Commit a generation-fenced consumer group offset.
+    CommitOffset = 0x0051,
+    /// Fetch the last committed consumer group offset for a partition.
+    FetchOffset = 0x0052,
     /// Administrative topic creation.
     CreateTopic = 0x0070,
     /// Administrative topic deletion.
@@ -96,6 +108,12 @@ impl Opcode {
             0x0030 => Ok(Self::Produce),
             0x0031 => Ok(Self::Fetch),
             0x0032 => Ok(Self::ListOffsets),
+            0x0040 => Ok(Self::RaftAppendEntries),
+            0x0041 => Ok(Self::RaftVote),
+            0x0042 => Ok(Self::RaftInstallSnapshot),
+            0x0050 => Ok(Self::JoinGroup),
+            0x0051 => Ok(Self::CommitOffset),
+            0x0052 => Ok(Self::FetchOffset),
             0x0070 => Ok(Self::CreateTopic),
             0x0071 => Ok(Self::DeleteTopic),
             0x0075 => Ok(Self::ExplainState),

@@ -295,6 +295,109 @@ pub struct ClusterMetadataResponse {
     pub topics: Vec<TopicMetadata>,
 }
 
+/// Multiplexed inter-broker Raft RPC envelope carrying a target `group_id` and serialized payload.
+#[derive(Clone, PartialEq, Eq, Message)]
+pub struct RaftRpcEnvelope {
+    /// Target Multi-Raft consensus group ID.
+    #[prost(uint64, tag = "1")]
+    pub group_id: u64,
+    /// Serialized `OpenRaft` RPC payload bytes.
+    #[prost(bytes = "bytes", tag = "2")]
+    pub payload: Bytes,
+}
+
+/// Single `(topic, partition)` assignment returned inside [`JoinGroupResponse`].
+#[derive(Clone, PartialEq, Eq, Message)]
+pub struct PartitionAssignment {
+    /// Assigned topic name.
+    #[prost(string, tag = "1")]
+    pub topic: String,
+    /// Assigned partition index.
+    #[prost(uint32, tag = "2")]
+    pub partition: u32,
+}
+
+/// Request to join a coordinated consumer group and receive partition assignments.
+#[derive(Clone, PartialEq, Eq, Message)]
+pub struct JoinGroupRequest {
+    /// Consumer group identifier.
+    #[prost(string, tag = "1")]
+    pub group_id: String,
+    /// Unique consumer member identifier.
+    #[prost(string, tag = "2")]
+    pub member_id: String,
+    /// Subscribed topic names.
+    #[prost(string, repeated, tag = "3")]
+    pub topics: Vec<String>,
+}
+
+/// Response to [`JoinGroupRequest`] with the new generation and assigned partitions.
+#[derive(Clone, PartialEq, Eq, Message)]
+pub struct JoinGroupResponse {
+    /// Authoritative consumer group generation ID.
+    #[prost(uint32, tag = "1")]
+    pub generation_id: u32,
+    /// Partitions assigned to the requesting member.
+    #[prost(message, repeated, tag = "2")]
+    pub assignments: Vec<PartitionAssignment>,
+}
+
+/// Request to durably commit `next_offset` for a consumer group partition.
+#[derive(Clone, PartialEq, Eq, Message)]
+pub struct CommitOffsetRequest {
+    /// Consumer group identifier.
+    #[prost(string, tag = "1")]
+    pub group_id: String,
+    /// Consumer member identifier.
+    #[prost(string, tag = "2")]
+    pub member_id: String,
+    /// Member's current generation ID (fenced by the broker).
+    #[prost(uint32, tag = "3")]
+    pub generation_id: u32,
+    /// Topic name.
+    #[prost(string, tag = "4")]
+    pub topic: String,
+    /// Partition index.
+    #[prost(uint32, tag = "5")]
+    pub partition: u32,
+    /// Next logical offset to consume.
+    #[prost(uint64, tag = "6")]
+    pub next_offset: u64,
+}
+
+/// Response to [`CommitOffsetRequest`].
+#[derive(Clone, Copy, PartialEq, Eq, Message)]
+pub struct CommitOffsetResponse {
+    /// `true` when the offset commit succeeded.
+    #[prost(bool, tag = "1")]
+    pub committed: bool,
+}
+
+/// Request to fetch the committed next offset for a consumer group partition.
+#[derive(Clone, PartialEq, Eq, Message)]
+pub struct FetchOffsetRequest {
+    /// Consumer group identifier.
+    #[prost(string, tag = "1")]
+    pub group_id: String,
+    /// Topic name.
+    #[prost(string, tag = "2")]
+    pub topic: String,
+    /// Partition index.
+    #[prost(uint32, tag = "3")]
+    pub partition: u32,
+}
+
+/// Response to [`FetchOffsetRequest`].
+#[derive(Clone, Copy, PartialEq, Eq, Message)]
+pub struct FetchOffsetResponse {
+    /// `true` if a committed offset exists for this group and partition.
+    #[prost(bool, tag = "1")]
+    pub has_offset: bool,
+    /// Committed next offset to consume (valid when `has_offset` is `true`).
+    #[prost(uint64, tag = "2")]
+    pub next_offset: u64,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

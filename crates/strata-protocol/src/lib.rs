@@ -8,8 +8,10 @@ pub use frame::{
     ProtocolResult,
 };
 pub use messages::{
-    ClusterMetadataResponse, CreateTopicRequest, CreateTopicResponse, DeleteTopicRequest,
-    DeleteTopicResponse, ErrorEnvelope, FetchRequest, FetchResponse, FetchedRecord,
-    HandshakeRequest, HandshakeResponse, HeartbeatRequest, HeartbeatResponse, ListOffsetsRequest,
-    ListOffsetsResponse, ProduceRecord, ProduceRequest, ProduceResponse, TopicMetadata,
+    ClusterMetadataResponse, CommitOffsetRequest, CommitOffsetResponse, CreateTopicRequest,
+    CreateTopicResponse, DeleteTopicRequest, DeleteTopicResponse, ErrorEnvelope,
+    FetchOffsetRequest, FetchOffsetResponse, FetchRequest, FetchResponse, FetchedRecord,
+    HandshakeRequest, HandshakeResponse, HeartbeatRequest, HeartbeatResponse, JoinGroupRequest,
+    JoinGroupResponse, ListOffsetsRequest, ListOffsetsResponse, PartitionAssignment, ProduceRecord,
+    ProduceRequest, ProduceResponse, RaftRpcEnvelope, TopicMetadata,
 };

@@ -208,4 +208,80 @@ mod tests {
 
         server.abort();
     }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn coordinated_consumer_group_rebalances_fences_and_commits_over_tcp() {
+        let ws = TestWorkspace::new("sdk-group-e2e").unwrap();
+        let mut cfg = parse_and_validate(DEV_TOML, |_| None).unwrap();
+        cfg.broker.data_dir = ws.path().to_path_buf();
+
+        let engine = Arc::new(BrokerEngine::open(cfg).unwrap());
+        let server = TcpServer::bind_and_serve(
+            "127.0.0.1:0".parse().unwrap(),
+            ServerConfig {
+                max_frame_bytes: 4 * 1024 * 1024,
+                max_connections: 32,
+                max_in_flight_per_conn: 64,
+                budget_acquire_timeout: Duration::from_millis(100),
+                network_budget: ResourceBudget::new("group_net", 4 * 1024 * 1024).unwrap(),
+            },
+            Arc::new(BrokerHandler::new(Arc::clone(&engine))),
+        )
+        .await
+        .unwrap();
+
+        let c1 = StrataClient::connect(server.local_addr(), StrataClientConfig::default())
+            .await
+            .unwrap();
+        let c2 = StrataClient::connect(server.local_addr(), StrataClientConfig::default())
+            .await
+            .unwrap();
+        c1.create_topic("events", 4, 1).await.unwrap();
+
+        let j1 = c1
+            .join_group("analytics", "member-a", vec!["events".to_owned()])
+            .await
+            .unwrap();
+        assert_eq!(j1.generation_id, 1);
+        assert_eq!(j1.assignments.len(), 4);
+
+        let j2 = c2
+            .join_group("analytics", "member-b", vec!["events".to_owned()])
+            .await
+            .unwrap();
+        assert_eq!(j2.generation_id, 2);
+        assert_eq!(j2.assignments.len(), 2);
+
+        // Stale generation 1 commit from member-a must be fenced with an OperationalExplanation.
+        let fenced = c1
+            .commit_offset("analytics", "member-a", 1, "events", 0, EventOffset::new(5))
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            fenced,
+            strata_client::ClientError::Broker {
+                explanation: Some(_),
+                ..
+            }
+        ));
+
+        // Current generation 2 commit succeeds and round-trips via fetch_offset.
+        let owned_part = j2.assignments[0].partition;
+        c2.commit_offset(
+            "analytics",
+            "member-b",
+            2,
+            "events",
+            owned_part,
+            EventOffset::new(42),
+        )
+        .await
+        .unwrap();
+        let fetched = c2
+            .fetch_offset("analytics", "events", owned_part)
+            .await
+            .unwrap();
+        assert_eq!(fetched, Some(EventOffset::new(42)));
+
+        server.abort();
+    }
 }

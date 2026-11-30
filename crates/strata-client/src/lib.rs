@@ -8,10 +8,12 @@ use prost::Message;
 use strata_core::{EventOffset, OperationalExplanation};
 use strata_network::{ClientConfig, MultiplexedClient, NetworkError};
 use strata_protocol::{
-    ClusterMetadataResponse, CreateTopicRequest, CreateTopicResponse, DeleteTopicRequest,
-    DeleteTopicResponse, ErrorEnvelope, FetchRequest, FetchResponse, HandshakeRequest,
-    HandshakeResponse, HeartbeatRequest, HeartbeatResponse, ListOffsetsRequest,
-    ListOffsetsResponse, Opcode, PROTOCOL_VERSION_V1, ProduceRequest, ProduceResponse,
+    ClusterMetadataResponse, CommitOffsetRequest, CommitOffsetResponse, CreateTopicRequest,
+    CreateTopicResponse, DeleteTopicRequest, DeleteTopicResponse, ErrorEnvelope,
+    FetchOffsetRequest, FetchOffsetResponse, FetchRequest, FetchResponse, HandshakeRequest,
+    HandshakeResponse, HeartbeatRequest, HeartbeatResponse, JoinGroupRequest, JoinGroupResponse,
+    ListOffsetsRequest, ListOffsetsResponse, Opcode, PROTOCOL_VERSION_V1, ProduceRequest,
+    ProduceResponse,
 };
 use thiserror::Error;
 
@@ -198,6 +200,70 @@ impl StrataClient {
             EventOffset::new(resp.earliest_offset),
             EventOffset::new(resp.latest_offset),
         ))
+    }
+
+    /// Joins a coordinated consumer group and receives its generation ID and partition assignments.
+    pub async fn join_group(
+        &self,
+        group_id: impl Into<String>,
+        member_id: impl Into<String>,
+        topics: Vec<String>,
+    ) -> ClientResult<JoinGroupResponse> {
+        self.rpc(
+            Opcode::JoinGroup,
+            &JoinGroupRequest {
+                group_id: group_id.into(),
+                member_id: member_id.into(),
+                topics,
+            },
+        )
+        .await
+    }
+
+    /// Commits `next_offset` for a consumer group partition (generation-fenced by the broker).
+    pub async fn commit_offset(
+        &self,
+        group_id: impl Into<String>,
+        member_id: impl Into<String>,
+        generation_id: u32,
+        topic: impl Into<String>,
+        partition: u32,
+        next_offset: EventOffset,
+    ) -> ClientResult<()> {
+        let _resp: CommitOffsetResponse = self
+            .rpc(
+                Opcode::CommitOffset,
+                &CommitOffsetRequest {
+                    group_id: group_id.into(),
+                    member_id: member_id.into(),
+                    generation_id,
+                    topic: topic.into(),
+                    partition,
+                    next_offset: next_offset.as_u64(),
+                },
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// Fetches the last committed next offset for `(group_id, topic, partition)`.
+    pub async fn fetch_offset(
+        &self,
+        group_id: impl Into<String>,
+        topic: impl Into<String>,
+        partition: u32,
+    ) -> ClientResult<Option<EventOffset>> {
+        let resp: FetchOffsetResponse = self
+            .rpc(
+                Opcode::FetchOffset,
+                &FetchOffsetRequest {
+                    group_id: group_id.into(),
+                    topic: topic.into(),
+                    partition,
+                },
+            )
+            .await?;
+        Ok(resp.has_offset.then(|| EventOffset::new(resp.next_offset)))
     }
 
     /// Sends a low-level [`ProduceRequest`].
