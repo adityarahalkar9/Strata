@@ -1,23 +1,22 @@
-//! Core broker engine managing durable partitions, crash recovery, and non-blocking I/O dispatch.
+//! Core broker engine managing durable partitions, crash recovery, and group-commit I/O.
 
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use strata_config::{DurabilityMode, StrataConfig};
 use strata_core::{
     BrokerId, ClusterId, EventOffset, ExplanationReason, OperationalExplanation, PartitionId,
-    ProducerEpoch, ProducerId, RaftLogIndex, Result, StrataError, TopicId,
+    Result, StrataError, TopicId,
 };
 use strata_protocol::{FetchedRecord, ProduceRecord};
-use strata_storage::{
-    CompressionCodec, EventRecord, PartitionLog, PartitionLogConfig, RecordBatch, recover_partition,
-};
+use strata_storage::{PartitionLog, PartitionLogConfig, recover_partition};
 use tracing::info;
 
 use crate::catalog::{TopicCatalog, TopicDescriptor};
+use crate::group_commit::{GroupCommitConfig, GroupCommitWriter};
 
 /// Acknowledgement returned after durably appending a record batch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,13 +29,18 @@ pub struct ProduceAck {
 
 type PartitionKey = (TopicId, PartitionId);
 
+struct PartitionSlot {
+    log: Arc<Mutex<PartitionLog>>,
+    writer: Arc<GroupCommitWriter>,
+}
+
 /// Thread-safe broker storage engine executing all disk I/O off Tokio reactor threads.
 pub struct BrokerEngine {
     cfg: StrataConfig,
     broker_id: BrokerId,
     cluster_id: ClusterId,
     catalog: RwLock<TopicCatalog>,
-    partitions: RwLock<HashMap<PartitionKey, Arc<Mutex<PartitionLog>>>>,
+    partitions: RwLock<HashMap<PartitionKey, PartitionSlot>>,
 }
 
 impl BrokerEngine {
@@ -46,6 +50,7 @@ impl BrokerEngine {
         let broker_id = BrokerId::new(cfg.broker.broker_id)?;
         let catalog = TopicCatalog::load_or_init(&cfg.broker.data_dir)?;
         let cluster_id = catalog.cluster_id;
+        let gc_cfg = group_commit_cfg(&cfg);
 
         let mut partitions = HashMap::new();
         for desc in catalog.topics.values() {
@@ -63,8 +68,11 @@ impl BrokerEngine {
                         "recovered partition on startup"
                     );
                 }
-                let log = PartitionLog::open(&pdir, pcfg).map_err(StrataError::from)?;
-                partitions.insert((desc.topic_id, partition_id), Arc::new(Mutex::new(log)));
+                let log = Arc::new(Mutex::new(
+                    PartitionLog::open(&pdir, pcfg).map_err(StrataError::from)?,
+                ));
+                let writer = Arc::new(GroupCommitWriter::spawn(Arc::clone(&log), gc_cfg));
+                partitions.insert((desc.topic_id, partition_id), PartitionSlot { log, writer });
             }
         }
 
@@ -137,14 +145,18 @@ impl BrokerEngine {
             name: name.to_owned(),
             partitions: partition_count,
         };
+        let gc_cfg = group_commit_cfg(&self.cfg);
 
-        let mut new_logs = Vec::with_capacity(partition_count as usize);
+        let mut new_slots = Vec::with_capacity(partition_count as usize);
         for pid in 0..partition_count {
             let partition_id = PartitionId::new(pid);
             let pdir = partition_dir(&self.cfg.broker.data_dir, topic_id, partition_id);
             let pcfg = build_partition_cfg(&self.cfg, self.cluster_id, topic_id, partition_id);
-            let log = PartitionLog::open(&pdir, pcfg).map_err(StrataError::from)?;
-            new_logs.push((partition_id, Arc::new(Mutex::new(log))));
+            let log = Arc::new(Mutex::new(
+                PartitionLog::open(&pdir, pcfg).map_err(StrataError::from)?,
+            ));
+            let writer = Arc::new(GroupCommitWriter::spawn(Arc::clone(&log), gc_cfg));
+            new_slots.push((partition_id, PartitionSlot { log, writer }));
         }
 
         catalog.topics.insert(name.to_owned(), desc.clone());
@@ -154,8 +166,8 @@ impl BrokerEngine {
             .partitions
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        for (pid, log) in new_logs {
-            parts.insert((topic_id, pid), log);
+        for (pid, slot) in new_slots {
+            parts.insert((topic_id, pid), slot);
         }
 
         Ok(desc)
@@ -178,14 +190,16 @@ impl BrokerEngine {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         for pid in 0..desc.partitions {
             let partition_id = PartitionId::new(pid);
-            parts.remove(&(desc.topic_id, partition_id));
+            // Dropping the slot stops its writer thread and closes all segment handles first.
+            let removed = parts.remove(&(desc.topic_id, partition_id));
+            drop(removed);
             let pdir = partition_dir(&self.cfg.broker.data_dir, desc.topic_id, partition_id);
             let _ = fs::remove_dir_all(pdir);
         }
         Ok(true)
     }
 
-    /// Appends records to `(topic, partition)` on a dedicated blocking worker thread.
+    /// Appends records to `(topic, partition)` through its per-partition group-commit writer.
     pub async fn produce(
         &self,
         topic: &str,
@@ -202,52 +216,10 @@ impl BrokerEngine {
             });
         }
 
-        let log_arc = self.resolve_partition(topic, partition)?;
-        let sync = self.cfg.storage.durability_mode != DurabilityMode::UnsafeDevOnly;
-        let now_ms = current_epoch_ms();
-
-        tokio::task::spawn_blocking(move || {
-            let mut log = log_arc
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let base_offset = log.next_offset();
-            let event_records: Vec<EventRecord> = records
-                .into_iter()
-                .enumerate()
-                .map(|(idx, r)| EventRecord {
-                    offset_delta: u32::try_from(idx).unwrap_or(u32::MAX),
-                    timestamp_delta_ms: r.timestamp_ms.saturating_sub(now_ms),
-                    key: r.key,
-                    headers: Vec::new(),
-                    value: r.value,
-                })
-                .collect();
-
-            let next_raft_idx = log
-                .manifest()
-                .last_applied_raft_index
-                .as_u64()
-                .saturating_add(1);
-            let batch = RecordBatch {
-                base_offset,
-                raft_log_index: RaftLogIndex::new(next_raft_idx),
-                raft_term: 1,
-                broker_timestamp_ms: now_ms,
-                producer_id: ProducerId::new(producer_id),
-                producer_epoch: ProducerEpoch::new(producer_epoch),
-                base_sequence,
-                compression: CompressionCodec::None,
-                records: event_records,
-            };
-
-            log.append_batch(&batch, sync).map_err(StrataError::from)?;
-            Ok(ProduceAck {
-                base_offset,
-                high_watermark: log.next_offset(),
-            })
-        })
-        .await
-        .map_err(|e| StrataError::Internal(format!("storage worker panicked: {e}")))?
+        let writer = self.resolve_writer(topic, partition)?;
+        writer
+            .submit(producer_id, producer_epoch, base_sequence, records)
+            .await
     }
 
     /// Fetches up to `max_records` starting at `start_offset` on a blocking worker thread.
@@ -258,7 +230,7 @@ impl BrokerEngine {
         start_offset: u64,
         max_records: u32,
     ) -> Result<(EventOffset, Vec<FetchedRecord>)> {
-        let log_arc = self.resolve_partition(topic, partition)?;
+        let log_arc = self.resolve_log(topic, partition)?;
         let limit = usize::try_from(max_records).unwrap_or(usize::MAX);
 
         tokio::task::spawn_blocking(move || {
@@ -303,7 +275,7 @@ impl BrokerEngine {
         topic: &str,
         partition: u32,
     ) -> Result<(EventOffset, EventOffset)> {
-        let log_arc = self.resolve_partition(topic, partition)?;
+        let log_arc = self.resolve_log(topic, partition)?;
         tokio::task::spawn_blocking(move || {
             let log = log_arc
                 .lock()
@@ -315,49 +287,81 @@ impl BrokerEngine {
         .map_err(|e| StrataError::Internal(format!("storage worker panicked: {e}")))?
     }
 
-    fn resolve_partition(&self, topic: &str, partition: u32) -> Result<Arc<Mutex<PartitionLog>>> {
-        let topic_id = {
-            let catalog = self
-                .catalog
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let Some(desc) = catalog.topics.get(topic) else {
-                let exp = OperationalExplanation::new(
-                    ExplanationReason::PartitionUnavailable,
-                    format!("Topic '{topic}' does not exist on this broker"),
-                )
-                .with_action("Create the topic first via CreateTopic or stratactl topic create");
-                return Err(StrataError::InvalidConfig {
-                    message: format!("topic '{topic}' not found"),
-                    explanation: Some(Box::new(exp)),
-                });
-            };
-            if partition >= desc.partitions {
-                let exp = OperationalExplanation::new(
-                    ExplanationReason::PartitionUnavailable,
-                    format!(
-                        "Partition {partition} out of range for topic '{topic}' (has {} partitions)",
-                        desc.partitions
-                    ),
-                );
-                return Err(StrataError::InvalidConfig {
-                    message: format!("partition {partition} not found for topic '{topic}'"),
-                    explanation: Some(Box::new(exp)),
-                });
-            }
-            desc.topic_id
+    fn resolve_key(&self, topic: &str, partition: u32) -> Result<PartitionKey> {
+        let catalog = self
+            .catalog
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(desc) = catalog.topics.get(topic) else {
+            let exp = OperationalExplanation::new(
+                ExplanationReason::PartitionUnavailable,
+                format!("Topic '{topic}' does not exist on this broker"),
+            )
+            .with_action("Create the topic first via CreateTopic or stratactl topic create");
+            return Err(StrataError::InvalidConfig {
+                message: format!("topic '{topic}' not found"),
+                explanation: Some(Box::new(exp)),
+            });
         };
+        if partition >= desc.partitions {
+            let exp = OperationalExplanation::new(
+                ExplanationReason::PartitionUnavailable,
+                format!(
+                    "Partition {partition} out of range for topic '{topic}' (has {} partitions)",
+                    desc.partitions
+                ),
+            );
+            return Err(StrataError::InvalidConfig {
+                message: format!("partition {partition} not found for topic '{topic}'"),
+                explanation: Some(Box::new(exp)),
+            });
+        }
+        Ok((desc.topic_id, PartitionId::new(partition)))
+    }
 
+    fn resolve_log(&self, topic: &str, partition: u32) -> Result<Arc<Mutex<PartitionLog>>> {
+        let key = self.resolve_key(topic, partition)?;
         let parts = self
             .partitions
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         parts
-            .get(&(topic_id, PartitionId::new(partition)))
-            .map(Arc::clone)
+            .get(&key)
+            .map(|slot| Arc::clone(&slot.log))
             .ok_or_else(|| {
                 StrataError::Internal(format!("partition handle missing for {topic}[{partition}]"))
             })
+    }
+
+    fn resolve_writer(&self, topic: &str, partition: u32) -> Result<Arc<GroupCommitWriter>> {
+        let key = self.resolve_key(topic, partition)?;
+        let parts = self
+            .partitions
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        parts
+            .get(&key)
+            .map(|slot| Arc::clone(&slot.writer))
+            .ok_or_else(|| {
+                StrataError::Internal(format!("partition writer missing for {topic}[{partition}]"))
+            })
+    }
+}
+
+const fn group_commit_cfg(cfg: &StrataConfig) -> GroupCommitConfig {
+    match cfg.storage.durability_mode {
+        DurabilityMode::BoundedGroupCommit => GroupCommitConfig {
+            max_wait: Duration::from_micros(cfg.storage.group_commit_max_wait_us),
+            sync: true,
+        },
+        DurabilityMode::StrictSync => GroupCommitConfig {
+            max_wait: Duration::ZERO,
+            sync: true,
+        },
+        DurabilityMode::UnsafeDevOnly => GroupCommitConfig {
+            max_wait: Duration::ZERO,
+            sync: false,
+        },
     }
 }
 
@@ -383,11 +387,4 @@ fn build_partition_cfg(
         max_frame_bytes: max_frame,
         max_decompressed_bytes: max_frame,
     }
-}
-
-fn current_epoch_ms() -> i64 {
-    let dur = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default();
-    i64::try_from(dur.as_millis()).unwrap_or(i64::MAX)
 }

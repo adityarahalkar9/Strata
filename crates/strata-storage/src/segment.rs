@@ -114,76 +114,107 @@ impl PartitionLog {
     /// Enforces `batch.base_offset == self.next_offset()`. When `sync` is `true`, calls
     /// `sync_data()` on the active segment and persists updated indexes and `manifest.bin`.
     pub fn append_batch(&mut self, batch: &RecordBatch, sync: bool) -> StorageResult<EventOffset> {
-        let expected = self.manifest.next_logical_offset;
-        if batch.base_offset != expected {
-            return Err(StorageError::OffsetMismatch {
-                expected: expected.as_u64(),
-                actual: batch.base_offset.as_u64(),
-            });
-        }
-        let max_offset = batch.max_offset().ok_or_else(|| {
-            StorageError::InvalidFormat("cannot append empty record batch".to_owned())
-        })?;
-        let next_offset = max_offset.checked_add(1).ok_or_else(|| {
-            StorageError::InvalidFormat("logical event offset overflow".to_owned())
-        })?;
+        let offsets = self.append_batch_group(std::slice::from_ref(batch), sync)?;
+        offsets
+            .into_iter()
+            .next()
+            .ok_or_else(|| StorageError::InvalidFormat("empty group commit result".to_owned()))
+    }
 
-        let frame = batch.encode_frame(self.cfg.max_frame_bytes)?;
-        let frame_len = u64::try_from(frame.len())
-            .map_err(|_| StorageError::InvalidFormat("frame length overflow".to_owned()))?;
-
-        // Rotate if the active segment already holds records and would exceed segment_max_bytes.
-        let active_has_records = self
-            .manifest
-            .segments
-            .last()
-            .and_then(|s| s.max_offset)
-            .is_some();
-        if active_has_records
-            && self.active.size_bytes.saturating_add(frame_len) > self.cfg.segment_max_bytes
-        {
-            self.rotate_segment(expected, sync)?;
+    /// Appends one or more contiguous [`RecordBatch`]es and performs a single coalesced
+    /// `sync_data()`, index flush, and atomic `manifest.bin` update at the end of the group.
+    pub fn append_batch_group(
+        &mut self,
+        batches: &[RecordBatch],
+        sync: bool,
+    ) -> StorageResult<Vec<EventOffset>> {
+        if batches.is_empty() {
+            return Ok(Vec::new());
         }
 
-        let physical_pos = self.active.size_bytes;
-        self.active.file.write_all(&frame)?;
+        let mut max_offsets = Vec::with_capacity(batches.len());
+        let mut index_dirty = false;
+
+        for batch in batches {
+            let expected = self.manifest.next_logical_offset;
+            if batch.base_offset != expected {
+                return Err(StorageError::OffsetMismatch {
+                    expected: expected.as_u64(),
+                    actual: batch.base_offset.as_u64(),
+                });
+            }
+            let max_offset = batch.max_offset().ok_or_else(|| {
+                StorageError::InvalidFormat("cannot append empty record batch".to_owned())
+            })?;
+            let next_offset = max_offset.checked_add(1).ok_or_else(|| {
+                StorageError::InvalidFormat("logical event offset overflow".to_owned())
+            })?;
+
+            let frame = batch.encode_frame(self.cfg.max_frame_bytes)?;
+            let frame_len = u64::try_from(frame.len())
+                .map_err(|_| StorageError::InvalidFormat("frame length overflow".to_owned()))?;
+
+            let active_has_records = self
+                .manifest
+                .segments
+                .last()
+                .and_then(|s| s.max_offset)
+                .is_some();
+            if active_has_records
+                && self.active.size_bytes.saturating_add(frame_len) > self.cfg.segment_max_bytes
+            {
+                self.rotate_segment(expected, sync)?;
+                index_dirty = false;
+            }
+
+            let physical_pos = self.active.size_bytes;
+            self.active.file.write_all(&frame)?;
+
+            self.active.size_bytes = self.active.size_bytes.saturating_add(frame_len);
+            self.active.bytes_since_last_index =
+                self.active.bytes_since_last_index.saturating_add(frame_len);
+            self.active.max_timestamp_ms =
+                self.active.max_timestamp_ms.max(batch.broker_timestamp_ms);
+
+            let should_index = self.active.offset_index.entries().is_empty()
+                || self.active.bytes_since_last_index >= u64::from(self.cfg.index_interval_bytes);
+            if should_index {
+                let rel_u64 = batch
+                    .base_offset
+                    .as_u64()
+                    .saturating_sub(self.active.base_offset.as_u64());
+                let rel = u32::try_from(rel_u64).map_err(|_| {
+                    StorageError::InvalidFormat(
+                        "segment relative offset exceeds u32::MAX".to_owned(),
+                    )
+                })?;
+                self.active.offset_index.push(rel, physical_pos)?;
+                self.active
+                    .timestamp_index
+                    .push(self.active.max_timestamp_ms, rel)?;
+                self.active.bytes_since_last_index = 0;
+                index_dirty = true;
+            }
+
+            if let Some(meta) = self.manifest.segments.last_mut() {
+                meta.max_offset = Some(max_offset);
+                meta.max_timestamp_ms = self.active.max_timestamp_ms;
+            }
+            self.manifest.next_logical_offset = next_offset;
+            self.manifest.last_applied_raft_index = batch.raft_log_index;
+            self.manifest.last_applied_raft_term = batch.raft_term;
+            max_offsets.push(max_offset);
+        }
+
         if sync {
             self.active.file.sync_data()?;
         }
-
-        self.active.size_bytes = self.active.size_bytes.saturating_add(frame_len);
-        self.active.bytes_since_last_index =
-            self.active.bytes_since_last_index.saturating_add(frame_len);
-        self.active.max_timestamp_ms = self.active.max_timestamp_ms.max(batch.broker_timestamp_ms);
-
-        let should_index = self.active.offset_index.entries().is_empty()
-            || self.active.bytes_since_last_index >= u64::from(self.cfg.index_interval_bytes);
-        if should_index {
-            let rel_u64 = batch
-                .base_offset
-                .as_u64()
-                .saturating_sub(self.active.base_offset.as_u64());
-            let rel = u32::try_from(rel_u64).map_err(|_| {
-                StorageError::InvalidFormat("segment relative offset exceeds u32::MAX".to_owned())
-            })?;
-            self.active.offset_index.push(rel, physical_pos)?;
-            self.active
-                .timestamp_index
-                .push(self.active.max_timestamp_ms, rel)?;
-            self.active.bytes_since_last_index = 0;
+        if index_dirty {
             self.flush_active_indexes(sync)?;
         }
-
-        if let Some(meta) = self.manifest.segments.last_mut() {
-            meta.max_offset = Some(max_offset);
-            meta.max_timestamp_ms = self.active.max_timestamp_ms;
-        }
-        self.manifest.next_logical_offset = next_offset;
-        self.manifest.last_applied_raft_index = batch.raft_log_index;
-        self.manifest.last_applied_raft_term = batch.raft_term;
         self.manifest.write_atomic(&self.dir)?;
 
-        Ok(max_offset)
+        Ok(max_offsets)
     }
 
     /// Reads up to `max_batches` record batches starting at or after `start_offset`.

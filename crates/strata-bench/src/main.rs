@@ -9,6 +9,7 @@ use clap::Parser;
 use strata_bench::{BenchmarkReport, LatencySummaryUs};
 use strata_client::{StrataClient, StrataClientConfig};
 use strata_protocol::{ProduceRecord, ProduceRequest};
+use tokio::task::JoinSet;
 
 #[derive(Debug, Parser)]
 #[command(
@@ -23,7 +24,7 @@ struct Args {
     /// Topic name (created automatically if absent).
     #[arg(long, default_value = "strata-bench")]
     topic: String,
-    /// Number of events to publish.
+    /// Total number of events to publish across all workers.
     #[arg(long, default_value_t = 10_000)]
     events: u32,
     /// Payload size in bytes per event.
@@ -32,6 +33,9 @@ struct Args {
     /// Records per produce RPC batch.
     #[arg(long, default_value_t = 32)]
     batch_size: u32,
+    /// Number of concurrent producer tasks sharing the multiplexed connection.
+    #[arg(long, default_value_t = 1)]
+    concurrency: u32,
     /// Output CSV instead of pretty JSON.
     #[arg(long)]
     csv: bool,
@@ -50,8 +54,8 @@ async fn main() -> ExitCode {
 }
 
 async fn run_bench(args: Args) -> Result<(), String> {
-    if args.batch_size == 0 {
-        return Err("batch_size must be >= 1".to_owned());
+    if args.batch_size == 0 || args.concurrency == 0 {
+        return Err("batch_size and concurrency must be >= 1".to_owned());
     }
     let client = StrataClient::connect(args.addr, StrataClientConfig::default())
         .await
@@ -59,42 +63,42 @@ async fn run_bench(args: Args) -> Result<(), String> {
     let _ = client.create_topic(&args.topic, 1, 1).await;
 
     let payload = Bytes::from(vec![b'x'; args.payload_bytes]);
+    let workers = args.concurrency.min(args.events.max(1));
+    let base_quota = args.events / workers;
+    let remainder = args.events % workers;
+
+    let started = Instant::now();
+    let mut tasks = JoinSet::new();
+
+    for worker_idx in 0..workers {
+        let target_events = base_quota + u32::from(worker_idx < remainder);
+        if target_events == 0 {
+            continue;
+        }
+        let client_clone = client.clone();
+        let topic_clone = args.topic.clone();
+        let payload_clone = payload.clone();
+        let batch_size = args.batch_size;
+
+        tasks.spawn(async move {
+            run_worker(
+                client_clone,
+                topic_clone,
+                payload_clone,
+                target_events,
+                batch_size,
+            )
+            .await
+        });
+    }
+
     let mut latencies_us = Vec::new();
     let mut sent = 0_u32;
-    let started = Instant::now();
-
-    while sent < args.events {
-        let count = (args.events - sent).min(args.batch_size);
-        let ts = i64::try_from(
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_millis(),
-        )
-        .unwrap_or(i64::MAX);
-        let records = (0..count)
-            .map(|_| ProduceRecord {
-                key: Bytes::new(),
-                value: payload.clone(),
-                timestamp_ms: ts,
-            })
-            .collect();
-
-        let rpc_start = Instant::now();
-        let _ = client
-            .produce_raw(&ProduceRequest {
-                topic: args.topic.clone(),
-                partition: 0,
-                producer_id: 0,
-                producer_epoch: 0,
-                base_sequence: 0,
-                records,
-            })
-            .await
-            .map_err(|e| e.to_string())?;
-        let us = u64::try_from(rpc_start.elapsed().as_micros()).unwrap_or(u64::MAX);
-        latencies_us.push(us);
-        sent = sent.saturating_add(count);
+    while let Some(joined) = tasks.join_next().await {
+        let (worker_sent, worker_lats) =
+            joined.map_err(|e| format!("worker task panicked: {e}"))??;
+        sent = sent.saturating_add(worker_sent);
+        latencies_us.extend(worker_lats);
     }
 
     let elapsed_secs = started.elapsed().as_secs_f64().max(1e-9);
@@ -126,4 +130,49 @@ async fn run_bench(args: Args) -> Result<(), String> {
         println!("{json}");
     }
     Ok(())
+}
+
+async fn run_worker(
+    client: StrataClient,
+    topic: String,
+    payload: Bytes,
+    target_events: u32,
+    batch_size: u32,
+) -> Result<(u32, Vec<u64>), String> {
+    let mut latencies_us = Vec::new();
+    let mut sent = 0_u32;
+    while sent < target_events {
+        let count = (target_events - sent).min(batch_size);
+        let ts = i64::try_from(
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis(),
+        )
+        .unwrap_or(i64::MAX);
+        let records = (0..count)
+            .map(|_| ProduceRecord {
+                key: Bytes::new(),
+                value: payload.clone(),
+                timestamp_ms: ts,
+            })
+            .collect();
+
+        let rpc_start = Instant::now();
+        let _ = client
+            .produce_raw(&ProduceRequest {
+                topic: topic.clone(),
+                partition: 0,
+                producer_id: 0,
+                producer_epoch: 0,
+                base_sequence: 0,
+                records,
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+        let us = u64::try_from(rpc_start.elapsed().as_micros()).unwrap_or(u64::MAX);
+        latencies_us.push(us);
+        sent = sent.saturating_add(count);
+    }
+    Ok((sent, latencies_us))
 }
