@@ -1,9 +1,7 @@
 //! Byte-level codecs for segment headers and event record batches (`FORMAT_SPEC.md` v1).
 
 use bytes::{Buf, BufMut, Bytes, BytesMut};
-use strata_core::{
-    ClusterId, EventOffset, PartitionId, ProducerEpoch, ProducerId, RaftLogIndex,
-};
+use strata_core::{ClusterId, EventOffset, PartitionId, ProducerEpoch, ProducerId, RaftLogIndex};
 use uuid::Uuid;
 
 use crate::error::{StorageError, StorageResult};
@@ -245,9 +243,8 @@ impl RecordBatch {
             ));
         }
 
-        let record_count = u32::try_from(self.records.len()).map_err(|_| {
-            StorageError::InvalidFormat("record_count exceeds u32::MAX".to_owned())
-        })?;
+        let record_count = u32::try_from(self.records.len())
+            .map_err(|_| StorageError::InvalidFormat("record_count exceeds u32::MAX".to_owned()))?;
 
         let mut payload = BytesMut::new();
         for rec in &self.records {
@@ -272,9 +269,8 @@ impl RecordBatch {
             });
         }
 
-        let frame_len = u32::try_from(frame_len_usize).map_err(|_| {
-            StorageError::InvalidFormat("frame_len exceeds u32::MAX".to_owned())
-        })?;
+        let frame_len = u32::try_from(frame_len_usize)
+            .map_err(|_| StorageError::InvalidFormat("frame_len exceeds u32::MAX".to_owned()))?;
 
         let mut body = BytesMut::with_capacity(BATCH_META_LEN + payload.len());
         body.put_u64_le(self.base_offset.as_u64());
@@ -422,12 +418,10 @@ fn encode_record(rec: &EventRecord, dst: &mut BytesMut) -> StorageResult<()> {
     dst.put_u16_le(header_count);
     for (name, val) in &rec.headers {
         let name_bytes = name.as_bytes();
-        let name_len = u16::try_from(name_bytes.len()).map_err(|_| {
-            StorageError::InvalidFormat("header name exceeds u16::MAX".to_owned())
-        })?;
-        let hval_len = u32::try_from(val.len()).map_err(|_| {
-            StorageError::InvalidFormat("header value exceeds u32::MAX".to_owned())
-        })?;
+        let name_len = u16::try_from(name_bytes.len())
+            .map_err(|_| StorageError::InvalidFormat("header name exceeds u16::MAX".to_owned()))?;
+        let hval_len = u32::try_from(val.len())
+            .map_err(|_| StorageError::InvalidFormat("header value exceeds u32::MAX".to_owned()))?;
         dst.put_u16_le(name_len);
         dst.extend_from_slice(name_bytes);
         dst.put_u32_le(hval_len);
@@ -438,7 +432,11 @@ fn encode_record(rec: &EventRecord, dst: &mut BytesMut) -> StorageResult<()> {
     Ok(())
 }
 
-fn read_bytes<'a>(cur: &mut &'a [u8], len: usize, context: &'static str) -> StorageResult<&'a [u8]> {
+fn read_bytes<'a>(
+    cur: &mut &'a [u8],
+    len: usize,
+    context: &'static str,
+) -> StorageResult<&'a [u8]> {
     if cur.len() < len {
         return Err(StorageError::Truncated {
             context,
@@ -478,8 +476,7 @@ fn decode_record(cur: &mut &[u8]) -> StorageResult<EventRecord> {
     }
 
     let vl_bytes = read_bytes(cur, 4, "event_record_val_len")?;
-    let val_len =
-        u32::from_le_bytes([vl_bytes[0], vl_bytes[1], vl_bytes[2], vl_bytes[3]]) as usize;
+    let val_len = u32::from_le_bytes([vl_bytes[0], vl_bytes[1], vl_bytes[2], vl_bytes[3]]) as usize;
     let value = Bytes::copy_from_slice(read_bytes(cur, val_len, "event_record_val")?);
 
     Ok(EventRecord {

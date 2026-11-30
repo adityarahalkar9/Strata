@@ -247,8 +247,10 @@ impl ConsoleState {
                 high_watermark,
                 records,
             } => {
-                self.status_line =
-                    format!("Fetched {} record(s) (HWM={high_watermark}).", records.len());
+                self.status_line = format!(
+                    "Fetched {} record(s) (HWM={high_watermark}).",
+                    records.len()
+                );
                 self.fetched_hwm = high_watermark;
                 self.fetched_records = records;
             }

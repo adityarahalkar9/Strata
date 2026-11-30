@@ -176,13 +176,14 @@ impl GroupCoordinator {
     ) -> CoordinatorResult<()> {
         let group = self.get_group_mut(group_id, member_id)?;
         check_generation(group, generation_id)?;
-        let member = group
-            .members
-            .get_mut(member_id)
-            .ok_or_else(|| CoordinatorError::UnknownMember {
-                group_id: group_id.to_owned(),
-                member_id: member_id.to_owned(),
-            })?;
+        let member =
+            group
+                .members
+                .get_mut(member_id)
+                .ok_or_else(|| CoordinatorError::UnknownMember {
+                    group_id: group_id.to_owned(),
+                    member_id: member_id.to_owned(),
+                })?;
         member.last_heartbeat_ms = now_ms;
         Ok(())
     }
@@ -229,13 +230,14 @@ impl GroupCoordinator {
     ) -> CoordinatorResult<()> {
         let group = self.get_group_mut(group_id, member_id)?;
         check_generation(group, generation_id)?;
-        let member = group
-            .members
-            .get(member_id)
-            .ok_or_else(|| CoordinatorError::UnknownMember {
-                group_id: group_id.to_owned(),
-                member_id: member_id.to_owned(),
-            })?;
+        let member =
+            group
+                .members
+                .get(member_id)
+                .ok_or_else(|| CoordinatorError::UnknownMember {
+                    group_id: group_id.to_owned(),
+                    member_id: member_id.to_owned(),
+                })?;
         let owns_partition = member
             .assignments
             .iter()
@@ -489,7 +491,13 @@ mod tests {
             .unwrap();
 
         assert!(matches!(
-            coord.reset_offset("g1", "events", PartitionId::new(0), EventOffset::ZERO, false),
+            coord.reset_offset(
+                "g1",
+                "events",
+                PartitionId::new(0),
+                EventOffset::ZERO,
+                false
+            ),
             Err(CoordinatorError::ActiveGroupResetBlocked { .. })
         ));
 

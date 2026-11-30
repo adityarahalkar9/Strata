@@ -60,8 +60,8 @@ impl MultiRaftHost {
 
         let wal = RaftWalStore::open(raft_dir)
             .map_err(|e| StrataError::Internal(format!("failed to open raft WAL: {e}")))?;
-        let sm = PartitionStateMachine::open(partition_dir, partition_cfg)
-            .map_err(StrataError::from)?;
+        let sm =
+            PartitionStateMachine::open(partition_dir, partition_cfg).map_err(StrataError::from)?;
         let net_factory = RouterNetworkFactory::new(self.node_id, router.clone());
 
         let raft = openraft::Raft::new(self.node_id, raft_cfg, net_factory, wal, sm.clone())
@@ -161,7 +161,11 @@ mod tests {
             max_decompressed_bytes: 1024 * 1024,
         };
 
-        let hosts = [MultiRaftHost::new(1), MultiRaftHost::new(2), MultiRaftHost::new(3)];
+        let hosts = [
+            MultiRaftHost::new(1),
+            MultiRaftHost::new(2),
+            MultiRaftHost::new(3),
+        ];
         let mut groups = Vec::new();
         for (i, host) in hosts.iter().enumerate() {
             let id = i + 1;

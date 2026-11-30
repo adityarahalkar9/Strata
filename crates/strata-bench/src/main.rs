@@ -102,9 +102,9 @@ async fn run_bench(args: Args) -> Result<(), String> {
     let payload_u64 = u64::try_from(args.payload_bytes).unwrap_or(0);
     let total_bytes = total_events.saturating_mul(payload_u64);
     let events_per_sec = f64::from(sent) / elapsed_secs;
-    let mib_per_sec =
-        (f64::from(sent) * f64::from(u32::try_from(args.payload_bytes).unwrap_or(u32::MAX)))
-            / (1024.0 * 1024.0 * elapsed_secs);
+    let mib_per_sec = (f64::from(sent)
+        * f64::from(u32::try_from(args.payload_bytes).unwrap_or(u32::MAX)))
+        / (1024.0 * 1024.0 * elapsed_secs);
 
     let report = BenchmarkReport {
         topic: args.topic,

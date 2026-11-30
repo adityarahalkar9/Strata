@@ -13,8 +13,7 @@ use strata_core::{
 };
 use strata_protocol::{FetchedRecord, ProduceRecord};
 use strata_storage::{
-    CompressionCodec, EventRecord, PartitionLog, PartitionLogConfig, RecordBatch,
-    recover_partition,
+    CompressionCodec, EventRecord, PartitionLog, PartitionLogConfig, RecordBatch, recover_partition,
 };
 use tracing::info;
 

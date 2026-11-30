@@ -116,7 +116,11 @@ impl StrataConsoleApp {
             };
             ui.label(RichText::new(badge).small().strong().color(color));
             ui.separator();
-            ui.label(RichText::new(&self.state.status_line).small().color(TEXT_MUTED));
+            ui.label(
+                RichText::new(&self.state.status_line)
+                    .small()
+                    .color(TEXT_MUTED),
+            );
         });
     }
 }

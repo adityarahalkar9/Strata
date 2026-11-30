@@ -38,9 +38,8 @@ impl TopicCatalog {
         if path.exists() {
             let raw = fs::read_to_string(&path)
                 .map_err(|e| StrataError::Internal(format!("failed to read catalog.json: {e}")))?;
-            let catalog: Self = serde_json::from_str(&raw).map_err(|e| {
-                StrataError::Internal(format!("failed to parse catalog.json: {e}"))
-            })?;
+            let catalog: Self = serde_json::from_str(&raw)
+                .map_err(|e| StrataError::Internal(format!("failed to parse catalog.json: {e}")))?;
             Ok(catalog)
         } else {
             let catalog = Self {

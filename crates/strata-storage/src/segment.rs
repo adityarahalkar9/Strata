@@ -152,10 +152,8 @@ impl PartitionLog {
         }
 
         self.active.size_bytes = self.active.size_bytes.saturating_add(frame_len);
-        self.active.bytes_since_last_index = self
-            .active
-            .bytes_since_last_index
-            .saturating_add(frame_len);
+        self.active.bytes_since_last_index =
+            self.active.bytes_since_last_index.saturating_add(frame_len);
         self.active.max_timestamp_ms = self.active.max_timestamp_ms.max(batch.broker_timestamp_ms);
 
         let should_index = self.active.offset_index.entries().is_empty()

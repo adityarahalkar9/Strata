@@ -14,7 +14,8 @@ use tracing::{error, info};
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let config_path = parse_config_arg().unwrap_or_else(|| PathBuf::from("configs/dev-single-node.toml"));
+    let config_path =
+        parse_config_arg().unwrap_or_else(|| PathBuf::from("configs/dev-single-node.toml"));
 
     let cfg = match load_from_file(&config_path) {
         Ok(c) => c,

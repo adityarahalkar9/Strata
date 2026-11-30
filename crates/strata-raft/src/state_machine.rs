@@ -239,10 +239,7 @@ impl RaftStateMachine<StrataTypeConfig> for PartitionStateMachine {
             .meta
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        ready(Ok((
-            guard.last_applied_log,
-            guard.last_membership.clone(),
-        )))
+        ready(Ok((guard.last_applied_log, guard.last_membership.clone())))
     }
 
     async fn apply<Strm>(&mut self, mut entries: Strm) -> Result<(), io::Error>

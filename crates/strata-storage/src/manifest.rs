@@ -59,8 +59,9 @@ impl PartitionManifest {
 
     /// Encodes the manifest into a versioned little-endian binary frame with trailing CRC32C.
     pub fn encode(&self) -> StorageResult<Vec<u8>> {
-        let seg_count = u32::try_from(self.segments.len())
-            .map_err(|_| StorageError::InvalidFormat("segment count exceeds u32::MAX".to_owned()))?;
+        let seg_count = u32::try_from(self.segments.len()).map_err(|_| {
+            StorageError::InvalidFormat("segment count exceeds u32::MAX".to_owned())
+        })?;
 
         let mut buf = BytesMut::with_capacity(64 + self.segments.len() * 32);
         buf.extend_from_slice(&MANIFEST_MAGIC);
@@ -140,9 +141,9 @@ impl PartitionManifest {
         let retention_floor_offset = EventOffset::new(cur.get_u64_le());
         let seg_count = cur.get_u32_le() as usize;
 
-        let expected_remaining = seg_count
-            .checked_mul(ENTRY_BYTES)
-            .ok_or_else(|| StorageError::InvalidFormat("manifest segment size overflow".to_owned()))?;
+        let expected_remaining = seg_count.checked_mul(ENTRY_BYTES).ok_or_else(|| {
+            StorageError::InvalidFormat("manifest segment size overflow".to_owned())
+        })?;
         if cur.len() != expected_remaining {
             return Err(StorageError::Truncated {
                 context: "partition_manifest_segments",

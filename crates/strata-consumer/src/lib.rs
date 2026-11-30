@@ -185,7 +185,11 @@ mod tests {
         // Paused consumer returns empty without advancing position.
         consumer.pause();
         assert_eq!(
-            consumer.poll(10, Duration::from_millis(10)).await.unwrap().len(),
+            consumer
+                .poll(10, Duration::from_millis(10))
+                .await
+                .unwrap()
+                .len(),
             0
         );
         consumer.resume();

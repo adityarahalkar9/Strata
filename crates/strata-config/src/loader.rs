@@ -85,8 +85,8 @@ mod tests {
             ("STRATA_CLIENT_BIND", "127.0.0.1:19092"),
         ]);
 
-        let cfg = parse_and_validate(DEV_TOML, |k| overrides.get(k).map(|v| (*v).to_owned()))
-            .unwrap();
+        let cfg =
+            parse_and_validate(DEV_TOML, |k| overrides.get(k).map(|v| (*v).to_owned())).unwrap();
         assert_eq!(cfg.broker.broker_id, 3);
         assert_eq!(cfg.observability.log_level, "debug");
         assert_eq!(cfg.network.client_bind.port(), 19092);
@@ -106,8 +106,10 @@ mod tests {
 
     #[test]
     fn insecure_dev_rejects_non_loopback_bind() {
-        let non_loopback =
-            DEV_TOML.replace("client_bind = \"127.0.0.1:9092\"", "client_bind = \"0.0.0.0:9092\"");
+        let non_loopback = DEV_TOML.replace(
+            "client_bind = \"127.0.0.1:9092\"",
+            "client_bind = \"0.0.0.0:9092\"",
+        );
         assert!(parse_and_validate(&non_loopback, |_| None).is_err());
     }
 }

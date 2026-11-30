@@ -133,7 +133,10 @@ impl StrataProducer {
                 }
                 Err(err) if err.retryable() && attempt < self.cfg.max_retries => {
                     attempt += 1;
-                    let delay = self.cfg.retry_backoff.saturating_mul(1u32 << attempt.min(6));
+                    let delay = self
+                        .cfg
+                        .retry_backoff
+                        .saturating_mul(1u32 << attempt.min(6));
                     tokio::time::sleep(delay).await;
                 }
                 Err(err) => return Err(err),

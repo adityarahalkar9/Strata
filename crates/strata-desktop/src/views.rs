@@ -42,7 +42,13 @@ pub fn render_overview(ui: &mut Ui, state: &ConsoleState) {
 
     ui.horizontal_wrapped(|ui| {
         theme::kpi_card(ui, state.theme, "CLUSTER", &cluster_label, conn_accent);
-        theme::kpi_card(ui, state.theme, "CONNECTED NODE", &broker_label, ACCENT_TEAL);
+        theme::kpi_card(
+            ui,
+            state.theme,
+            "CONNECTED NODE",
+            &broker_label,
+            ACCENT_TEAL,
+        );
         theme::kpi_card(ui, state.theme, "TOPICS", &topic_count, ACCENT_TEAL);
         theme::kpi_card(ui, state.theme, "HEARTBEAT RTT", &last_rtt, STATUS_OK);
     });
@@ -215,35 +221,37 @@ fn render_topic_table(ui: &mut Ui, state: &mut ConsoleState, worker: &ConsoleWor
             ui.label(RichText::new("No topics created yet.").color(TEXT_MUTED));
             return;
         }
-        Grid::new("strata_topics_grid").striped(true).show(ui, |ui| {
-            ui.strong("Topic");
-            ui.strong("Partitions");
-            ui.strong("Topic ID");
-            ui.strong("Actions");
-            ui.end_row();
-            for t in &meta.topics {
-                ui.monospace(&t.name);
-                ui.label(t.partitions.to_string());
-                ui.monospace(short_id(&t.topic_id));
-                ui.horizontal(|ui| {
-                    if ui.button("Explore").clicked() {
-                        state.explorer_topic.clone_from(&t.name);
-                        state.explorer_partition = 0;
-                        let _ = worker.send(WorkerCommand::QueryOffsets {
-                            topic: t.name.clone(),
-                            partition: 0,
-                        });
-                    }
-                    if ui.button("Delete").clicked() {
-                        let _ = worker.send(WorkerCommand::DeleteTopic {
-                            topic: t.name.clone(),
-                        });
-                        let _ = worker.send(WorkerCommand::RefreshCluster);
-                    }
-                });
+        Grid::new("strata_topics_grid")
+            .striped(true)
+            .show(ui, |ui| {
+                ui.strong("Topic");
+                ui.strong("Partitions");
+                ui.strong("Topic ID");
+                ui.strong("Actions");
                 ui.end_row();
-            }
-        });
+                for t in &meta.topics {
+                    ui.monospace(&t.name);
+                    ui.label(t.partitions.to_string());
+                    ui.monospace(short_id(&t.topic_id));
+                    ui.horizontal(|ui| {
+                        if ui.button("Explore").clicked() {
+                            state.explorer_topic.clone_from(&t.name);
+                            state.explorer_partition = 0;
+                            let _ = worker.send(WorkerCommand::QueryOffsets {
+                                topic: t.name.clone(),
+                                partition: 0,
+                            });
+                        }
+                        if ui.button("Delete").clicked() {
+                            let _ = worker.send(WorkerCommand::DeleteTopic {
+                                topic: t.name.clone(),
+                            });
+                            let _ = worker.send(WorkerCommand::RefreshCluster);
+                        }
+                    });
+                    ui.end_row();
+                }
+            });
     });
 }
 
@@ -351,33 +359,35 @@ pub fn render_storage(ui: &mut Ui, state: &mut ConsoleState, worker: &ConsoleWor
                 .color(health_color),
             );
             ui.add_space(6.0);
-            Grid::new("strata_storage_grid").striped(true).show(ui, |ui| {
-                ui.strong("Base Offset");
-                ui.strong("Bytes");
-                ui.strong("Segment Health");
-                ui.strong("Index Health");
-                ui.end_row();
-                for seg in &report.segments {
-                    ui.monospace(seg.base_offset.to_string());
-                    ui.monospace(seg.size_bytes.to_string());
-                    let seg_text = match &seg.health {
-                        SegmentHealth::Healthy => "Healthy".to_owned(),
-                        SegmentHealth::TornTail { trailing_bytes } => {
-                            format!("TornTail ({trailing_bytes} B)")
-                        }
-                        SegmentHealth::CorruptedCommitted { byte_offset, .. } => {
-                            format!("Corrupted @ {byte_offset}")
-                        }
-                    };
-                    ui.label(seg_text);
-                    let idx_text = match seg.index_health {
-                        IndexHealth::Valid => "Valid",
-                        IndexHealth::MissingOrCorrupted => "Rebuild Needed",
-                    };
-                    ui.label(idx_text);
+            Grid::new("strata_storage_grid")
+                .striped(true)
+                .show(ui, |ui| {
+                    ui.strong("Base Offset");
+                    ui.strong("Bytes");
+                    ui.strong("Segment Health");
+                    ui.strong("Index Health");
                     ui.end_row();
-                }
-            });
+                    for seg in &report.segments {
+                        ui.monospace(seg.base_offset.to_string());
+                        ui.monospace(seg.size_bytes.to_string());
+                        let seg_text = match &seg.health {
+                            SegmentHealth::Healthy => "Healthy".to_owned(),
+                            SegmentHealth::TornTail { trailing_bytes } => {
+                                format!("TornTail ({trailing_bytes} B)")
+                            }
+                            SegmentHealth::CorruptedCommitted { byte_offset, .. } => {
+                                format!("Corrupted @ {byte_offset}")
+                            }
+                        };
+                        ui.label(seg_text);
+                        let idx_text = match seg.index_health {
+                            IndexHealth::Valid => "Valid",
+                            IndexHealth::MissingOrCorrupted => "Rebuild Needed",
+                        };
+                        ui.label(idx_text);
+                        ui.end_row();
+                    }
+                });
         });
     }
 }

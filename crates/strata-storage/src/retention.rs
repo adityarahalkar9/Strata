@@ -116,9 +116,7 @@ pub fn apply_retention(
 #[cfg(test)]
 mod tests {
     use bytes::Bytes;
-    use strata_core::{
-        ClusterId, PartitionId, ProducerEpoch, ProducerId, RaftLogIndex, TopicId,
-    };
+    use strata_core::{ClusterId, PartitionId, ProducerEpoch, ProducerId, RaftLogIndex, TopicId};
     use strata_testkit::TestWorkspace;
 
     use super::*;

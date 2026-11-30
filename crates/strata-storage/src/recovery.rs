@@ -277,8 +277,8 @@ fn scan_segment_frames(
                 highest_seen = batch.max_offset();
                 batch_count += 1;
                 pos += consumed;
-                bytes_since_index = bytes_since_index
-                    .saturating_add(u64::try_from(consumed).unwrap_or(u64::MAX));
+                bytes_since_index =
+                    bytes_since_index.saturating_add(u64::try_from(consumed).unwrap_or(u64::MAX));
             }
             Err(err) => {
                 let pos_u64 = u64::try_from(pos).unwrap_or(u64::MAX);
@@ -369,9 +369,7 @@ mod tests {
     use std::io::Write;
 
     use bytes::Bytes;
-    use strata_core::{
-        ClusterId, PartitionId, ProducerEpoch, ProducerId, RaftLogIndex, TopicId,
-    };
+    use strata_core::{ClusterId, PartitionId, ProducerEpoch, ProducerId, RaftLogIndex, TopicId};
     use strata_testkit::TestWorkspace;
 
     use super::*;

@@ -15,7 +15,11 @@ use strata_producer::{PartitionStrategy, ProducerConfig, StrataProducer};
 use strata_storage::{PartitionLogConfig, inspect_partition_readonly};
 
 #[derive(Debug, Parser)]
-#[command(name = "stratactl", version, about = "Strata cluster administration and offline storage CLI")]
+#[command(
+    name = "stratactl",
+    version,
+    about = "Strata cluster administration and offline storage CLI"
+)]
 struct Cli {
     /// Target broker address (used for online cluster commands).
     #[arg(long, default_value = "127.0.0.1:9092", global = true)]
@@ -239,9 +243,15 @@ async fn run_topic(addr: SocketAddr, json: bool, action: TopicAction) -> Result<
             }
         }
         TopicAction::Delete { name } => {
-            let deleted = client.delete_topic(&name).await.map_err(|e| e.to_string())?;
+            let deleted = client
+                .delete_topic(&name)
+                .await
+                .map_err(|e| e.to_string())?;
             if json {
-                println!("{}", serde_json::json!({ "topic": name, "deleted": deleted }));
+                println!(
+                    "{}",
+                    serde_json::json!({ "topic": name, "deleted": deleted })
+                );
             } else if deleted {
                 println!("Deleted topic '{name}'");
             } else {

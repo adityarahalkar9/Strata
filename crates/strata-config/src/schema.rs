@@ -5,9 +5,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use strata_core::telemetry::LogFormat;
-use strata_core::{
-    BrokerId, ExplanationReason, OperationalExplanation, Result, StrataError,
-};
+use strata_core::{BrokerId, ExplanationReason, OperationalExplanation, Result, StrataError};
 
 /// Currently supported configuration schema version.
 pub const CURRENT_SCHEMA_VERSION: u32 = 1;

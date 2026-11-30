@@ -210,12 +210,12 @@ impl Frame {
 
     /// Encodes the frame into a length-prefixed big-endian byte buffer.
     pub fn encode(&self, max_frame_bytes: usize) -> ProtocolResult<Bytes> {
-        let frame_len = HEADER_BODY_LEN
-            .checked_add(self.payload.len())
-            .ok_or(ProtocolError::FrameTooLarge {
+        let frame_len = HEADER_BODY_LEN.checked_add(self.payload.len()).ok_or(
+            ProtocolError::FrameTooLarge {
                 actual: usize::MAX,
                 limit: max_frame_bytes,
-            })?;
+            },
+        )?;
         if frame_len > max_frame_bytes {
             return Err(ProtocolError::FrameTooLarge {
                 actual: frame_len,

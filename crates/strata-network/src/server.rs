@@ -70,8 +70,7 @@ impl TcpServer {
                         let conn_handler = Arc::clone(&handler);
                         tokio::spawn(async move {
                             let _conn_permit = permit;
-                            if let Err(err) =
-                                serve_connection(stream, conn_cfg, conn_handler).await
+                            if let Err(err) = serve_connection(stream, conn_cfg, conn_handler).await
                             {
                                 debug!(%peer_addr, error = %err, "connection closed");
                             }
@@ -134,12 +133,8 @@ async fn serve_connection<H: FrameHandler>(
         {
             Ok(p) => p,
             Err(err) => {
-                let env = ErrorEnvelope::new(
-                    "backpressure",
-                    true,
-                    err.to_string(),
-                    err.explanation(),
-                );
+                let env =
+                    ErrorEnvelope::new("backpressure", true, err.to_string(), err.explanation());
                 let err_frame = Frame::error_response(
                     frame.header.opcode,
                     frame.header.correlation_id,
@@ -196,22 +191,14 @@ mod tests {
                             cluster_id: "test-cluster".to_owned(),
                             broker_id: 1,
                         };
-                        Frame::response(
-                            Opcode::Handshake,
-                            corr,
-                            Bytes::from(resp.encode_to_vec()),
-                        )
+                        Frame::response(Opcode::Handshake, corr, Bytes::from(resp.encode_to_vec()))
                     }
                     Opcode::Heartbeat => {
                         let req = HeartbeatRequest::decode(request.payload.as_ref()).unwrap();
                         let resp = HeartbeatResponse {
                             broker_timestamp_ms: req.client_timestamp_ms + 1,
                         };
-                        Frame::response(
-                            Opcode::Heartbeat,
-                            corr,
-                            Bytes::from(resp.encode_to_vec()),
-                        )
+                        Frame::response(Opcode::Heartbeat, corr, Bytes::from(resp.encode_to_vec()))
                     }
                     other => {
                         let env = ErrorEnvelope::new("unsupported", false, "unsupported", None);

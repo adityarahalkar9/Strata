@@ -33,10 +33,7 @@ pub struct SanitizedPartitionSummary {
 impl SanitizedPartitionSummary {
     /// Converts a read-only [`PartitionInspectionReport`] into a sanitized summary.
     #[must_use]
-    pub fn from_inspection(
-        label: impl Into<String>,
-        report: &PartitionInspectionReport,
-    ) -> Self {
+    pub fn from_inspection(label: impl Into<String>, report: &PartitionInspectionReport) -> Self {
         let mut issues = Vec::new();
         for seg in &report.segments {
             match &seg.health {

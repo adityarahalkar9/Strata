@@ -139,7 +139,11 @@ impl StrataClient {
     pub async fn fetch_metadata(&self) -> ClientResult<ClusterMetadataResponse> {
         let frame = self
             .transport
-            .send_request(Opcode::FetchClusterMetadata, Bytes::new(), self.request_timeout)
+            .send_request(
+                Opcode::FetchClusterMetadata,
+                Bytes::new(),
+                self.request_timeout,
+            )
             .await?;
         decode_response(&frame)
     }
@@ -233,7 +237,9 @@ fn decode_response<Resp: Message + Default>(frame: &strata_protocol::Frame) -> C
         let explanation = if env.explanation_json.is_empty() {
             None
         } else {
-            serde_json::from_str(&env.explanation_json).ok().map(Box::new)
+            serde_json::from_str(&env.explanation_json)
+                .ok()
+                .map(Box::new)
         };
         return Err(ClientError::Broker {
             code: env.error_code,

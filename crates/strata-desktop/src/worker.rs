@@ -243,8 +243,14 @@ async fn handle_command(
             partitions,
             replication_factor,
         } => {
-            handle_create_topic(client.as_ref(), topic, partitions, replication_factor, evt_tx)
-                .await;
+            handle_create_topic(
+                client.as_ref(),
+                topic,
+                partitions,
+                replication_factor,
+                evt_tx,
+            )
+            .await;
         }
         WorkerCommand::DeleteTopic { topic } => {
             handle_delete_topic(client.as_ref(), topic, evt_tx).await;
@@ -264,8 +270,15 @@ async fn handle_command(
             start_offset,
             max_records,
         } => {
-            handle_fetch(client.as_ref(), topic, partition, start_offset, max_records, evt_tx)
-                .await;
+            handle_fetch(
+                client.as_ref(),
+                topic,
+                partition,
+                start_offset,
+                max_records,
+                evt_tx,
+            )
+            .await;
         }
         WorkerCommand::InspectStorage { path } => handle_inspect_storage(path, evt_tx),
         WorkerCommand::LoadDiagnosticBundle { path } => handle_load_bundle(path, evt_tx),

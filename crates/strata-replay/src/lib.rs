@@ -141,8 +141,8 @@ impl ReplayEngine {
 
         while cursor < stop_offset {
             let remaining = stop_offset.saturating_sub(cursor);
-            let limit = u32::try_from(remaining.min(u64::from(cfg.batch_size)))
-                .unwrap_or(cfg.batch_size);
+            let limit =
+                u32::try_from(remaining.min(u64::from(cfg.batch_size))).unwrap_or(cfg.batch_size);
             let resp = self
                 .client
                 .fetch_raw(&FetchRequest {
@@ -260,11 +260,17 @@ mod tests {
             max_events_per_sec: 0,
             dry_run: false,
         };
-        assert!(matches!(cfg.validate(), Err(ReplayError::SafetyViolation(_))));
+        assert!(matches!(
+            cfg.validate(),
+            Err(ReplayError::SafetyViolation(_))
+        ));
 
         "replay-audit-1".clone_into(&mut cfg.replay_group_id);
         "orders".clone_into(&mut cfg.target_topic);
-        assert!(matches!(cfg.validate(), Err(ReplayError::SafetyViolation(_))));
+        assert!(matches!(
+            cfg.validate(),
+            Err(ReplayError::SafetyViolation(_))
+        ));
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
