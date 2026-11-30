@@ -27,7 +27,7 @@ edition = "2024"
 rust-version = "1.100.1"
 license = "Apache-2.0"
 authors = ["Strata Contributors"]
-repository = "https://github.com/adityarahalkar9/strata"
+repository = "https://github.com/adityarahalkar9/Strata"
 
 [workspace.dependencies]
 bytes = "1.10"
@@ -37,6 +37,7 @@ eframe = "0.37"
 egui = "0.37"
 egui_plot = "0.38"
 futures = "0.3"
+lz4_flex = "0.14"
 openraft = { version = "0.10.1", features = ["serde"] }
 proptest = "1.6"
 prost = "0.14"
@@ -49,6 +50,7 @@ toml = "0.8"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
 uuid = { version = "1.11", features = ["serde", "v4"] }
+zstd = "0.14"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

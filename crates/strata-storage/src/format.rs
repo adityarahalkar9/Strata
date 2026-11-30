@@ -1,6 +1,6 @@
 //! Byte-level codecs for segment headers and event record batches (`FORMAT_SPEC.md` v1).
-
 use bytes::{Buf, BufMut, Bytes, BytesMut};
+use std::io::Read;
 use strata_core::{ClusterId, EventOffset, PartitionId, ProducerEpoch, ProducerId, RaftLogIndex};
 use uuid::Uuid;
 
@@ -254,11 +254,12 @@ impl RecordBatch {
         let uncompressed_len = u32::try_from(payload.len()).map_err(|_| {
             StorageError::InvalidFormat("uncompressed payload exceeds u32::MAX".to_owned())
         })?;
+        let wire_payload = compress_payload(self.compression, &payload)?;
 
-        // frame_len covers crc32c (4) + batch metadata (58) + payload.
+        // frame_len covers crc32c (4) + batch metadata (58) + encoded payload.
         let frame_len_usize = 4usize
             .checked_add(BATCH_META_LEN)
-            .and_then(|v| v.checked_add(payload.len()))
+            .and_then(|v| v.checked_add(wire_payload.len()))
             .ok_or_else(|| StorageError::InvalidFormat("frame length overflow".to_owned()))?;
 
         if frame_len_usize > max_frame_bytes {
@@ -272,7 +273,7 @@ impl RecordBatch {
         let frame_len = u32::try_from(frame_len_usize)
             .map_err(|_| StorageError::InvalidFormat("frame_len exceeds u32::MAX".to_owned()))?;
 
-        let mut body = BytesMut::with_capacity(BATCH_META_LEN + payload.len());
+        let mut body = BytesMut::with_capacity(BATCH_META_LEN + wire_payload.len());
         body.put_u64_le(self.base_offset.as_u64());
         body.put_u64_le(self.raft_log_index.as_u64());
         body.put_u64_le(self.raft_term);
@@ -283,7 +284,7 @@ impl RecordBatch {
         body.put_u32_le(record_count);
         body.put_u16_le(self.compression as u16);
         body.put_u32_le(uncompressed_len);
-        body.extend_from_slice(&payload);
+        body.extend_from_slice(&wire_payload);
 
         let crc = crc32c::crc32c(&body);
 
@@ -373,9 +374,11 @@ impl RecordBatch {
         let record_count_usize = usize::try_from(record_count)
             .map_err(|_| StorageError::InvalidFormat("record_count overflow".to_owned()))?;
 
+        let raw_payload =
+            decompress_payload(compression, cur, uncompressed_len, max_decompressed_bytes)?;
         // Guard against malformed count causing huge pre-allocation.
         let mut records = Vec::with_capacity(record_count_usize.min(1024));
-        let mut payload_cur = cur;
+        let mut payload_cur = raw_payload.as_slice();
         for _ in 0..record_count_usize {
             records.push(decode_record(&mut payload_cur)?);
         }
@@ -400,6 +403,77 @@ impl RecordBatch {
             },
             total_bytes,
         ))
+    }
+}
+
+fn compress_payload(codec: CompressionCodec, raw: &[u8]) -> StorageResult<Vec<u8>> {
+    match codec {
+        CompressionCodec::None => Ok(raw.to_vec()),
+        CompressionCodec::Lz4 => Ok(lz4_flex::block::compress(raw)),
+        CompressionCodec::Zstd => zstd::stream::encode_all(raw, 3)
+            .map_err(|e| StorageError::InvalidFormat(format!("zstd compression failed: {e}"))),
+    }
+}
+
+fn decompress_payload(
+    codec: CompressionCodec,
+    compressed: &[u8],
+    expected_uncompressed_len: usize,
+    max_decompressed_bytes: usize,
+) -> StorageResult<Vec<u8>> {
+    if expected_uncompressed_len > max_decompressed_bytes {
+        return Err(StorageError::LimitExceeded {
+            context: "record_batch_uncompressed_len",
+            actual: expected_uncompressed_len,
+            limit: max_decompressed_bytes,
+        });
+    }
+    match codec {
+        CompressionCodec::None => {
+            if compressed.len() != expected_uncompressed_len {
+                return Err(StorageError::InvalidFormat(format!(
+                    "uncompressed length mismatch: header={expected_uncompressed_len}, actual={}",
+                    compressed.len()
+                )));
+            }
+            Ok(compressed.to_vec())
+        }
+        CompressionCodec::Lz4 => {
+            let out = lz4_flex::block::decompress(compressed, expected_uncompressed_len).map_err(
+                |e| StorageError::InvalidFormat(format!("lz4 decompression failed: {e}")),
+            )?;
+            if out.len() != expected_uncompressed_len {
+                return Err(StorageError::InvalidFormat(format!(
+                    "lz4 decompressed length mismatch: expected {expected_uncompressed_len}, got {}",
+                    out.len()
+                )));
+            }
+            Ok(out)
+        }
+        CompressionCodec::Zstd => {
+            let decoder = zstd::stream::read::Decoder::new(compressed).map_err(|e| {
+                StorageError::InvalidFormat(format!("zstd decoder init failed: {e}"))
+            })?;
+            let cap = u64::try_from(max_decompressed_bytes.saturating_add(1)).unwrap_or(u64::MAX);
+            let mut out = Vec::with_capacity(expected_uncompressed_len.min(64 * 1024));
+            decoder.take(cap).read_to_end(&mut out).map_err(|e| {
+                StorageError::InvalidFormat(format!("zstd decompression failed: {e}"))
+            })?;
+            if out.len() > max_decompressed_bytes {
+                return Err(StorageError::LimitExceeded {
+                    context: "record_batch_decompressed_payload",
+                    actual: out.len(),
+                    limit: max_decompressed_bytes,
+                });
+            }
+            if out.len() != expected_uncompressed_len {
+                return Err(StorageError::InvalidFormat(format!(
+                    "zstd decompressed length mismatch: expected {expected_uncompressed_len}, got {}",
+                    out.len()
+                )));
+            }
+            Ok(out)
+        }
     }
 }
 
@@ -587,5 +661,64 @@ mod tests {
             prop_assert_eq!(consumed, encoded.len());
             prop_assert_eq!(decoded, batch);
         }
+    }
+
+    #[test]
+    fn lz4_and_zstd_batches_compress_and_roundtrip() {
+        let payload = Bytes::from(vec![b'A'; 4096]);
+        let make_batch = |codec| RecordBatch {
+            base_offset: EventOffset::new(10),
+            raft_log_index: RaftLogIndex::new(5),
+            raft_term: 2,
+            broker_timestamp_ms: 1_700_000_000_000,
+            producer_id: ProducerId::new(1),
+            producer_epoch: ProducerEpoch::new(0),
+            base_sequence: 0,
+            compression: codec,
+            records: vec![EventRecord {
+                offset_delta: 0,
+                timestamp_delta_ms: 0,
+                key: Bytes::from_static(b"k"),
+                headers: Vec::new(),
+                value: payload.clone(),
+            }],
+        };
+
+        let raw_frame = make_batch(CompressionCodec::None)
+            .encode_frame(1024 * 1024)
+            .unwrap();
+        for codec in [CompressionCodec::Lz4, CompressionCodec::Zstd] {
+            let batch = make_batch(codec);
+            let frame = batch.encode_frame(1024 * 1024).unwrap();
+            assert!(frame.len() < raw_frame.len());
+            let (decoded, consumed) =
+                RecordBatch::decode_frame(&frame, 1024 * 1024, 1024 * 1024).unwrap();
+            assert_eq!(consumed, frame.len());
+            assert_eq!(decoded, batch);
+        }
+    }
+
+    #[test]
+    fn zstd_decompression_bomb_is_rejected_before_oom() {
+        let batch = RecordBatch {
+            base_offset: EventOffset::ZERO,
+            raft_log_index: RaftLogIndex::new(1),
+            raft_term: 1,
+            broker_timestamp_ms: 1_700_000_000_000,
+            producer_id: ProducerId::new(0),
+            producer_epoch: ProducerEpoch::new(0),
+            base_sequence: 0,
+            compression: CompressionCodec::Zstd,
+            records: vec![EventRecord {
+                offset_delta: 0,
+                timestamp_delta_ms: 0,
+                key: Bytes::new(),
+                headers: Vec::new(),
+                value: Bytes::from(vec![b'Z'; 65_536]),
+            }],
+        };
+        let frame = batch.encode_frame(1024 * 1024).unwrap();
+        let err = RecordBatch::decode_frame(&frame, 1024 * 1024, 4096).unwrap_err();
+        assert!(matches!(err, StorageError::LimitExceeded { .. }));
     }
 }
