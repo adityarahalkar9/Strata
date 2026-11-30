@@ -27,7 +27,7 @@ edition = "2024"
 rust-version = "1.100.1"
 license = "Apache-2.0"
 authors = ["Strata Contributors"]
-repository = "https://github.com/strata-rs/strata"
+repository = "https://github.com/adityarahalkar9/strata"
 
 [workspace.dependencies]
 bytes = "1.10"
