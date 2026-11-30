@@ -1,0 +1,57 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: strata-headless
+  labels:
+    app: strata-broker
+spec:
+  clusterIP: None
+  selector:
+    app: strata-broker
+  ports:
+    - name: client
+      port: 9092
+      targetPort: 9092
+    - name: raft
+      port: 9093
+      targetPort: 9093
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: strata-broker
+spec:
+  serviceName: strata-headless
+  replicas: 3
+  selector:
+    matchLabels:
+      app: strata-broker
+  template:
+    metadata:
+      labels:
+        app: strata-broker
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+      containers:
+        - name: strata-broker
+          image: ghcr.io/strata-rs/strata:0.1.0
+          args: ["/etc/strata/broker.toml"]
+          ports:
+            - containerPort: 9092
+              name: client
+            - containerPort: 9093
+              name: raft
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/strata
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 50Gi

@@ -1,0 +1,62 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/strata-core",
+    "crates/strata-config",
+    "crates/strata-storage",
+    "crates/strata-protocol",
+    "crates/strata-network",
+    "crates/strata-raft",
+    "crates/strata-coordinator",
+    "crates/strata-security",
+    "crates/strata-diagnostics",
+    "crates/strata-broker",
+    "crates/strata-client",
+    "crates/strata-producer",
+    "crates/strata-consumer",
+    "crates/strata-replay",
+    "crates/strata-bench",
+    "crates/strata-cli",
+    "crates/strata-desktop",
+    "crates/strata-testkit",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100.1"
+license = "Apache-2.0"
+authors = ["Strata Contributors"]
+repository = "https://github.com/strata-rs/strata"
+
+[workspace.dependencies]
+bytes = "1.10"
+clap = { version = "4.5", features = ["derive"] }
+crc32c = "0.6"
+eframe = "0.37"
+egui = "0.37"
+egui_plot = "0.38"
+futures = "0.3"
+openraft = { version = "0.10.1", features = ["serde"] }
+proptest = "1.6"
+prost = "0.14"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tempfile = "3.14"
+thiserror = "2.0"
+tokio = { version = "1.54", features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "signal", "sync", "time"] }
+toml = "0.8"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
+uuid = { version = "1.11", features = ["serde", "v4"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"

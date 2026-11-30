@@ -1,0 +1,28 @@
+[package]
+name = "strata-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Administrative and offline storage inspection CLI (stratactl) for Strata."
+
+[[bin]]
+name = "stratactl"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+clap.workspace = true
+serde_json.workspace = true
+strata-client = { path = "../strata-client" }
+strata-config = { path = "../strata-config" }
+strata-consumer = { path = "../strata-consumer" }
+strata-core = { path = "../strata-core" }
+strata-diagnostics = { path = "../strata-diagnostics" }
+strata-producer = { path = "../strata-producer" }
+strata-storage = { path = "../strata-storage" }
+tokio.workspace = true

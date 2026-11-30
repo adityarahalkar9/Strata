@@ -1,0 +1,28 @@
+[package]
+name = "strata-broker"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Durable event streaming broker wiring Strata's wire protocol, networking, and storage engine."
+
+[lints]
+workspace = true
+
+[dependencies]
+bytes.workspace = true
+prost.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+strata-config = { path = "../strata-config" }
+strata-core = { path = "../strata-core" }
+strata-network = { path = "../strata-network" }
+strata-protocol = { path = "../strata-protocol" }
+strata-storage = { path = "../strata-storage" }
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+strata-testkit = { path = "../strata-testkit" }

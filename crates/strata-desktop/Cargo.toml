@@ -1,0 +1,30 @@
+[package]
+name = "strata-desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Native GPU-accelerated Strata operational console built with egui and wgpu."
+
+[[bin]]
+name = "strata-console"
+path = "src/main.rs"
+
+[dependencies]
+bytes = { workspace = true }
+eframe = { workspace = true }
+egui = { workspace = true }
+egui_plot = { workspace = true }
+strata-client = { path = "../strata-client" }
+strata-core = { path = "../strata-core" }
+strata-diagnostics = { path = "../strata-diagnostics" }
+strata-protocol = { path = "../strata-protocol" }
+strata-storage = { path = "../strata-storage" }
+tokio = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+[lints]
+workspace = true

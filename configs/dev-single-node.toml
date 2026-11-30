@@ -1,0 +1,38 @@
+schema_version = 1
+profile = "local_dev"
+
+[broker]
+broker_id = 1
+cluster_name = "strata-dev"
+failure_domain = "local-dev-1"
+data_dir = "./data/broker-1"
+
+[network]
+client_bind = "127.0.0.1:9092"
+admin_bind = "127.0.0.1:9093"
+replication_bind = "127.0.0.1:9094"
+health_bind = "127.0.0.1:9095"
+max_frame_bytes = 16777216
+max_in_flight_requests = 256
+max_connections = 512
+
+[storage]
+durability_mode = "bounded_group_commit"
+group_commit_max_wait_us = 1000
+segment_max_bytes = 67108864
+index_interval_bytes = 4096
+storage_worker_threads = 2
+
+[resources]
+max_broker_memory_bytes = 536870912
+max_network_memory_bytes = 134217728
+max_storage_queue_bytes = 67108864
+max_replication_queue_bytes = 67108864
+
+[security]
+mode = "insecure_local_dev"
+allow_insecure_local_dev = true
+
+[observability]
+log_level = "info"
+log_format = "pretty"

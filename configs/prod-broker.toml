@@ -1,0 +1,41 @@
+schema_version = 1
+profile = "production"
+
+[broker]
+broker_id = 1
+cluster_name = "strata-prod"
+failure_domain = "az-1"
+data_dir = "/var/lib/strata/broker-1"
+
+[network]
+client_bind = "0.0.0.0:9092"
+admin_bind = "127.0.0.1:9093"
+replication_bind = "0.0.0.0:9094"
+health_bind = "127.0.0.1:9095"
+max_frame_bytes = 16777216
+max_in_flight_requests = 1024
+max_connections = 4096
+
+[storage]
+durability_mode = "strict_sync"
+group_commit_max_wait_us = 1000
+segment_max_bytes = 536870912
+index_interval_bytes = 4096
+storage_worker_threads = 4
+
+[resources]
+max_broker_memory_bytes = 4294967296
+max_network_memory_bytes = 536870912
+max_storage_queue_bytes = 268435456
+max_replication_queue_bytes = 268435456
+
+[security]
+mode = "tls_mtls"
+allow_insecure_local_dev = false
+tls_cert_path = "/etc/strata/certs/broker.crt"
+tls_key_path = "/etc/strata/certs/broker.key"
+cluster_ca_path = "/etc/strata/certs/cluster-ca.crt"
+
+[observability]
+log_level = "info"
+log_format = "json"

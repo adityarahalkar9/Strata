@@ -1,0 +1,27 @@
+[package]
+name = "strata-replay"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Safe, rate-limited, production-isolated event replay engine for Strata."
+
+[dependencies]
+bytes = { workspace = true }
+serde = { workspace = true }
+strata-client = { path = "../strata-client" }
+strata-core = { path = "../strata-core" }
+strata-protocol = { path = "../strata-protocol" }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+
+[dev-dependencies]
+strata-broker = { path = "../strata-broker" }
+strata-network = { path = "../strata-network" }
+strata-config = { path = "../strata-config" }
+strata-testkit = { path = "../strata-testkit" }
+
+[lints]
+workspace = true

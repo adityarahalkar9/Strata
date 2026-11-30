@@ -1,0 +1,21 @@
+[package]
+name = "strata-network"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Asynchronous Tokio TCP transport, request multiplexing, and byte-budget backpressure for Strata."
+
+[lints]
+workspace = true
+
+[dependencies]
+bytes.workspace = true
+prost.workspace = true
+strata-core = { path = "../strata-core" }
+strata-protocol = { path = "../strata-protocol" }
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true

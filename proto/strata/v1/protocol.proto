@@ -1,0 +1,76 @@
+syntax = "proto3";
+
+package strata.v1;
+
+message HandshakeRequest {
+  string client_software_name = 1;
+  string client_software_version = 2;
+  uint32 min_protocol_version = 3;
+  uint32 max_protocol_version = 4;
+  uint64 requested_capabilities = 5;
+}
+
+message HandshakeResponse {
+  uint32 negotiated_protocol_version = 1;
+  uint64 granted_capabilities = 2;
+  uint32 max_frame_bytes = 3;
+  uint32 max_in_flight_requests = 4;
+  uint32 heartbeat_interval_ms = 5;
+  string cluster_id = 6;
+  uint64 broker_id = 7;
+}
+
+message HeartbeatRequest {
+  int64 client_timestamp_ms = 1;
+}
+
+message HeartbeatResponse {
+  int64 broker_timestamp_ms = 1;
+}
+
+message ErrorEnvelope {
+  string error_code = 1;
+  bool retryable = 2;
+  string message = 3;
+  uint64 leader_broker_id = 4;
+  string explanation_json = 5;
+}
+
+message ProduceRecord {
+  bytes key = 1;
+  bytes value = 2;
+  int64 timestamp_ms = 3;
+}
+
+message ProduceRequest {
+  string topic = 1;
+  uint32 partition = 2;
+  uint64 producer_id = 3;
+  uint32 producer_epoch = 4;
+  uint32 base_sequence = 5;
+  repeated ProduceRecord records = 6;
+}
+
+message ProduceResponse {
+  uint64 base_offset = 1;
+  uint64 high_watermark = 2;
+}
+
+message FetchRequest {
+  string topic = 1;
+  uint32 partition = 2;
+  uint64 start_offset = 3;
+  uint32 max_records = 4;
+}
+
+message FetchedRecord {
+  uint64 offset = 1;
+  int64 broker_timestamp_ms = 2;
+  bytes key = 3;
+  bytes value = 4;
+}
+
+message FetchResponse {
+  uint64 high_watermark = 1;
+  repeated FetchedRecord records = 2;
+}

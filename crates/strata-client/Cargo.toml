@@ -1,0 +1,22 @@
+[package]
+name = "strata-client"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Shared asynchronous transport, handshake, metadata, and administrative client for Strata."
+
+[lints]
+workspace = true
+
+[dependencies]
+bytes.workspace = true
+prost.workspace = true
+serde_json.workspace = true
+strata-core = { path = "../strata-core" }
+strata-network = { path = "../strata-network" }
+strata-protocol = { path = "../strata-protocol" }
+thiserror.workspace = true
+tokio.workspace = true

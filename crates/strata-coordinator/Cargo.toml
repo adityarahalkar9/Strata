@@ -1,0 +1,21 @@
+[package]
+name = "strata-coordinator"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Consumer group coordination, generation fencing, range/round-robin rebalancing, and durable offset commits for Strata."
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+strata-core = { path = "../strata-core" }
+thiserror.workspace = true
+
+[dev-dependencies]
+strata-testkit = { path = "../strata-testkit" }

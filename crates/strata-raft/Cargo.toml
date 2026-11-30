@@ -1,0 +1,27 @@
+[package]
+name = "strata-raft"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "OpenRaft 0.10.1 consensus storage adapters, deterministic state machines, and durable WAL for Strata."
+
+[lints]
+workspace = true
+
+[dependencies]
+bytes.workspace = true
+crc32c.workspace = true
+futures.workspace = true
+openraft.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+strata-core = { path = "../strata-core" }
+strata-storage = { path = "../strata-storage" }
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+strata-testkit = { path = "../strata-testkit" }

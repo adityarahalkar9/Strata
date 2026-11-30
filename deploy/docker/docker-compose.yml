@@ -1,0 +1,33 @@
+services:
+  strata-broker-1:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+    container_name: strata-broker-1
+    command: ["/etc/strata/dev-single-node.toml"]
+    environment:
+      STRATA_BROKER_ID: "1"
+      STRATA_LISTEN_ADDR: "0.0.0.0:9092"
+      STRATA_DATA_DIR: "/var/lib/strata"
+    ports:
+      - "9092:9092"
+    volumes:
+      - ../../configs/dev-single-node.toml:/etc/strata/dev-single-node.toml:ro
+      - strata_data_1:/var/lib/strata
+
+  postgres-projections:
+    image: postgres:17-alpine
+    container_name: strata-postgres-projections
+    environment:
+      POSTGRES_DB: strata_projections
+      POSTGRES_USER: strata
+      POSTGRES_PASSWORD: strata_dev_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - ../../migrations/0001_initial_projections.sql:/docker-entrypoint-initdb.d/0001_initial_projections.sql:ro
+      - strata_pg_data:/var/lib/postgresql/data
+
+volumes:
+  strata_data_1:
+  strata_pg_data:

@@ -1,0 +1,24 @@
+[package]
+name = "strata-storage"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Original segmented append-only storage engine, sparse indexes, and atomic manifests for Strata."
+
+[lints]
+workspace = true
+
+[dependencies]
+bytes.workspace = true
+crc32c.workspace = true
+strata-core = { path = "../strata-core" }
+thiserror.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+strata-testkit = { path = "../strata-testkit" }

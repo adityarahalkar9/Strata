@@ -1,0 +1,16 @@
+[package]
+name = "strata-testkit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Shared deterministic test harnesses, temporary directory guards, and tracing helpers for Strata."
+
+[lints]
+workspace = true
+
+[dependencies]
+strata-core = { path = "../strata-core" }
+tempfile.workspace = true
